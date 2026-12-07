@@ -273,8 +273,9 @@
         <div class="grid-2" style="margin-top: 8px;">
           <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
           <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
-          <button id="btn-hip" type="button" aria-pressed="false" class="full">Hoftesving (ekte Mocap)</button>
-          <button id="btn-idle" type="button" aria-pressed="false" class="full">Naturlig ståing (ekte Mocap)</button>
+          <button id="btn-hip" type="button" aria-pressed="false" class="full">Naturlig hoftesving (Happy Idle)</button>
+          <button id="btn-twist" type="button" aria-pressed="false" class="full">Twist (hoftevrikk på stedet)</button>
+          <button id="btn-idle" type="button" aria-pressed="false" class="full">Rolig ståing (Catwalk Idle)</button>
           <button id="btn-gauge" type="button" aria-pressed="true" class="full">Høydemåler (gulv → halerot)</button>
         </div>
       </section>
@@ -552,7 +553,7 @@
           yawY = wave * 0.58 * amp * stiff;
           rollZ = -wave * 0.14 * amp * stiff;
           pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
-        } else if (state.mode === 'hip' || state.mode === 'idle') {
+        } else if (state.mode === 'hip' || state.mode === 'twist' || state.mode === 'idle') {
           // Physics-driven spring-pendulum flex driven by real mocap hip motion!
           const lagIdx = Math.min(tailHistory.length - 1, Math.floor(u * 14));
           const histYaw = tailHistory[lagIdx] || 0;
@@ -997,7 +998,8 @@
 
       positionTailOnVrm(vrm);
       captureTailHipsAttachment(vrm);
-      if (state.mode === 'hip') activateMocap('./anim/Belly_Dance.glb', true);
+      if (state.mode === 'hip') activateMocap('./anim/Happy_Idle.glb', false);
+      else if (state.mode === 'twist') activateMocap('./anim/Twist_Dance.glb', false);
       else if (state.mode === 'idle') activateMocap('./anim/Catwalk_Idle_01.glb', false);
 
       loadingEl.classList.add('hidden');
@@ -1030,6 +1032,7 @@
     const btnSway = document.getElementById('btn-sway');
     const btnLift = document.getElementById('btn-lift');
     const btnHip = document.getElementById('btn-hip');
+    const btnTwist = document.getElementById('btn-twist');
     const btnIdle = document.getElementById('btn-idle');
 
     btnPlay.addEventListener('click', () => {
@@ -1042,9 +1045,12 @@
       btnSway.setAttribute('aria-pressed', String(m === 'sway'));
       btnLift.setAttribute('aria-pressed', String(m === 'lift'));
       btnHip.setAttribute('aria-pressed', String(m === 'hip'));
+      btnTwist.setAttribute('aria-pressed', String(m === 'twist'));
       btnIdle.setAttribute('aria-pressed', String(m === 'idle'));
       if (m === 'hip') {
-        activateMocap('./anim/Belly_Dance.glb', true);
+        activateMocap('./anim/Happy_Idle.glb', false);
+      } else if (m === 'twist') {
+        activateMocap('./anim/Twist_Dance.glb', false);
       } else if (m === 'idle') {
         activateMocap('./anim/Catwalk_Idle_01.glb', false);
       } else {
@@ -1054,6 +1060,7 @@
     btnSway.addEventListener('click', () => setMoveMode('sway'));
     btnLift.addEventListener('click', () => setMoveMode('lift'));
     btnHip.addEventListener('click', () => setMoveMode('hip'));
+    btnTwist.addEventListener('click', () => setMoveMode('twist'));
     btnIdle.addEventListener('click', () => setMoveMode('idle'));
 
     const btnGauge = document.getElementById('btn-gauge');
@@ -1100,7 +1107,7 @@
       }
 
       if (currentVrm) {
-        if ((state.mode === 'hip' || state.mode === 'idle') && currentMixer) {
+        if ((state.mode === 'hip' || state.mode === 'twist' || state.mode === 'idle') && currentMixer) {
           if (state.playing) currentMixer.update(dt);
           currentVrm.update(dt);
           if (state.playing) syncTailToMocapHips(dt);
