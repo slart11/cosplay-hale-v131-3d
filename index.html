@@ -606,29 +606,29 @@
       setRot('head',         -0.02 * s, 0.12 * s, 0.01 * s);
     }
 
-    let baseHipsPos = new THREE.Vector3();
-    let baseHipsRot = new THREE.Euler();
-    let baseSpineRot = new THREE.Euler();
-    let baseChestRot = new THREE.Euler();
+    let basePose = {};
 
     function captureBasePose(vrm) {
+      basePose = {};
       const h = vrm.humanoid;
       if (!h) return;
-      const hips = h.getNormalizedBoneNode('hips');
-      const spine = h.getNormalizedBoneNode('spine');
-      const chest = h.getNormalizedBoneNode('chest');
-      if (hips) { baseHipsPos.copy(hips.position); baseHipsRot.copy(hips.rotation); }
-      if (spine) baseSpineRot.copy(spine.rotation);
-      if (chest) baseChestRot.copy(chest.rotation);
+      ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
+       'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'
+      ].forEach((n) => {
+        const node = h.getNormalizedBoneNode(n);
+        if (node) basePose[n] = { pos: node.position.clone(), rot: node.rotation.clone() };
+      });
     }
 
     function applyHipWiggle(vrm, phase) {
       const h = vrm.humanoid;
       if (!h) return;
-      const hips = h.getNormalizedBoneNode('hips');
-      const spine = h.getNormalizedBoneNode('spine');
-      const chest = h.getNormalizedBoneNode('chest');
       const s = vrm.meta?.metaVersion === '0' ? -1 : 1;
+      const getB = (n) => h.getNormalizedBoneNode(n);
+      const resetB = (n) => {
+        const node = getB(n), bp = basePose[n];
+        if (node && bp) { node.position.copy(bp.pos); node.rotation.copy(bp.rot); }
+      };
 
       const mountY = baseTailMountPos.y + state.heightOffsetMm * 0.001;
       const mountZ = baseTailMountPos.z - state.depthOffsetMm * 0.001;
@@ -636,38 +636,71 @@
       if (state.mode === 'hip') {
         const w = Math.sin(phase);
         const w2 = Math.cos(phase);
-        const shiftX = w * 0.028;
-        const yaw = w * 0.24;
-        const roll = w2 * 0.055;
+        // Strong, unmistakable hip sway + hip twist while feet & shoulders stay steady
+        const shiftX = w * 0.048;
+        const dipY = -Math.abs(w) * 0.014;
+        const yaw = w * 0.28;
+        const roll = w * 0.095;
 
-        if (hips) {
-          hips.position.set(baseHipsPos.x + shiftX * s, baseHipsPos.y, baseHipsPos.z);
-          hips.rotation.set(baseHipsRot.x, baseHipsRot.y + yaw, baseHipsRot.z + roll * s);
+        const hips = getB('hips');
+        if (hips && basePose.hips) {
+          hips.position.set(basePose.hips.pos.x + shiftX * s, basePose.hips.pos.y + dipY, basePose.hips.pos.z);
+          hips.rotation.set(basePose.hips.rot.x, basePose.hips.rot.y + yaw, basePose.hips.rot.z + roll * s);
         }
-        // Counter-rotate upper torso so head & shoulders stay naturally balanced
-        if (spine) spine.rotation.set(baseSpineRot.x, baseSpineRot.y - yaw * 0.55, baseSpineRot.z - roll * 0.55 * s);
-        if (chest) chest.rotation.set(baseChestRot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015, baseChestRot.y - yaw * 0.35, baseChestRot.z - roll * 0.35 * s);
 
-        // Keep belt mount glued to the wiggling hips
+        // Counter-rotate upper body so shoulders & head stay level and facing forward
+        const spine = getB('spine');
+        if (spine && basePose.spine) {
+          spine.rotation.set(basePose.spine.rot.x, basePose.spine.rot.y - yaw * 0.58, basePose.spine.rot.z - roll * 0.72 * s);
+        }
+        const chest = getB('chest');
+        if (chest && basePose.chest) {
+          chest.rotation.set(basePose.chest.rot.x + Math.sin(clock.elapsedTime * 1.8) * 0.012, basePose.chest.rot.y - yaw * 0.42, basePose.chest.rot.z - roll * 0.48 * s);
+        }
+
+        // Counter-rotate legs so both feet stay planted on the ground!
+        const legZ = (-roll - shiftX * 1.15) * s;
+        const lKnee = Math.max(0, w) * 0.12;
+        const rKnee = Math.max(0, -w) * 0.12;
+
+        const lUp = getB('leftUpperLeg');
+        if (lUp && basePose.leftUpperLeg) {
+          lUp.rotation.set(basePose.leftUpperLeg.rot.x - lKnee * 0.5 * s, basePose.leftUpperLeg.rot.y - yaw, basePose.leftUpperLeg.rot.z + legZ);
+        }
+        const rUp = getB('rightUpperLeg');
+        if (rUp && basePose.rightUpperLeg) {
+          rUp.rotation.set(basePose.rightUpperLeg.rot.x - rKnee * 0.5 * s, basePose.rightUpperLeg.rot.y - yaw, basePose.rightUpperLeg.rot.z + legZ);
+        }
+        const lLow = getB('leftLowerLeg');
+        if (lLow && basePose.leftLowerLeg) {
+          lLow.rotation.set(basePose.leftLowerLeg.rot.x + lKnee * s, basePose.leftLowerLeg.rot.y, basePose.leftLowerLeg.rot.z);
+        }
+        const rLow = getB('rightLowerLeg');
+        if (rLow && basePose.rightLowerLeg) {
+          rLow.rotation.set(basePose.rightLowerLeg.rot.x + rKnee * s, basePose.rightLowerLeg.rot.y, basePose.rightLowerLeg.rot.z);
+        }
+        const lFoot = getB('leftFoot');
+        if (lFoot && basePose.leftFoot) {
+          lFoot.rotation.set(basePose.leftFoot.rot.x - lKnee * 0.5 * s, basePose.leftFoot.rot.y, basePose.leftFoot.rot.z - legZ * 0.85);
+        }
+        const rFoot = getB('rightFoot');
+        if (rFoot && basePose.rightFoot) {
+          rFoot.rotation.set(basePose.rightFoot.rot.x - rKnee * 0.5 * s, basePose.rightFoot.rot.y, basePose.rightFoot.rot.z - legZ * 0.85);
+        }
+
+        // Belt mount locked to the wiggling hips
         const rBack = Math.abs(mountZ);
         tailAnchor.position.set(
           baseTailMountPos.x + shiftX - Math.sin(yaw) * rBack,
-          mountY,
+          mountY + dipY,
           -Math.cos(yaw) * rBack
         );
         tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), yaw, roll);
       } else {
-        if (hips) {
-          hips.position.copy(baseHipsPos);
-          hips.rotation.copy(baseHipsRot);
-        }
-        if (spine) spine.rotation.copy(baseSpineRot);
-        if (chest) {
-          chest.rotation.set(
-            baseChestRot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015,
-            baseChestRot.y,
-            baseChestRot.z
-          );
+        Object.keys(basePose).forEach(resetB);
+        const chest = getB('chest');
+        if (chest && basePose.chest) {
+          chest.rotation.x = basePose.chest.rot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015;
         }
         tailAnchor.position.set(baseTailMountPos.x, mountY, mountZ);
         tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), 0, 0);

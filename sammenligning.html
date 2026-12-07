@@ -543,16 +543,15 @@
         const figCm = Math.round((targetHeightM || rawH) * 100);
         pill.innerHTML = `<b>${labelName}</b> · ${figCm} cm · Halerot: <b>${(hipY * 100).toFixed(1)} cm</b>`;
       }
-      const hipsNode = vrm.humanoid?.getNormalizedBoneNode('hips');
-      const spineNode = vrm.humanoid?.getNormalizedBoneNode('spine');
-      const chestNode = vrm.humanoid?.getNormalizedBoneNode('chest');
+      const bp = {};
+      ['hips', 'spine', 'chest', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'].forEach((n) => {
+        const node = vrm.humanoid?.getNormalizedBoneNode(n);
+        if (node) bp[n] = { pos: node.position.clone(), rot: node.rotation.clone() };
+      });
       vrms.push({
         vrm, tailGrp, xPos, hipY, backZ,
         s: vrm.meta?.metaVersion === '0' ? -1 : 1,
-        baseHipsPos: hipsNode ? hipsNode.position.clone() : new THREE.Vector3(),
-        baseHipsRot: hipsNode ? hipsNode.rotation.clone() : new THREE.Euler(),
-        baseSpineRot: spineNode ? spineNode.rotation.clone() : new THREE.Euler(),
-        baseChestRot: chestNode ? chestNode.rotation.clone() : new THREE.Euler()
+        bp
       });
     }
 
@@ -592,27 +591,44 @@
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       if (state.playing) state.phase += dt * (state.mode === 'hip' ? 4.2 : 2.4);
-      const w = Math.sin(state.phase), w2 = Math.cos(state.phase);
+      const w = Math.sin(state.phase);
       vrms.forEach((item) => {
-        const { vrm, tailGrp, xPos, hipY, backZ, s, baseHipsPos, baseHipsRot, baseSpineRot, baseChestRot } = item;
-        const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
-        const spine = vrm.humanoid?.getNormalizedBoneNode('spine');
-        const chest = vrm.humanoid?.getNormalizedBoneNode('chest');
+        const { vrm, tailGrp, xPos, hipY, backZ, s, bp } = item;
+        const getB = (n) => vrm.humanoid?.getNormalizedBoneNode(n);
         if (state.mode === 'hip') {
-          const shiftX = w * 0.028, yaw = w * 0.24, roll = w2 * 0.055;
-          if (hips) {
-            hips.position.set(baseHipsPos.x + shiftX * s, baseHipsPos.y, baseHipsPos.z);
-            hips.rotation.set(baseHipsRot.x, baseHipsRot.y + yaw, baseHipsRot.z + roll * s);
+          const shiftX = w * 0.048, dipY = -Math.abs(w) * 0.014, yaw = w * 0.28, roll = w * 0.095;
+          const legZ = (-roll - shiftX * 1.15) * s;
+          const lKnee = Math.max(0, w) * 0.12, rKnee = Math.max(0, -w) * 0.12;
+          const hips = getB('hips');
+          if (hips && bp.hips) {
+            hips.position.set(bp.hips.pos.x + shiftX * s, bp.hips.pos.y + dipY, bp.hips.pos.z);
+            hips.rotation.set(bp.hips.rot.x, bp.hips.rot.y + yaw, bp.hips.rot.z + roll * s);
           }
-          if (spine) spine.rotation.set(baseSpineRot.x, baseSpineRot.y - yaw * 0.55, baseSpineRot.z - roll * 0.55 * s);
-          if (chest) chest.rotation.set(baseChestRot.x, baseChestRot.y - yaw * 0.35, baseChestRot.z - roll * 0.35 * s);
+          const spine = getB('spine');
+          if (spine && bp.spine) spine.rotation.set(bp.spine.rot.x, bp.spine.rot.y - yaw * 0.58, bp.spine.rot.z - roll * 0.72 * s);
+          const chest = getB('chest');
+          if (chest && bp.chest) chest.rotation.set(bp.chest.rot.x, bp.chest.rot.y - yaw * 0.42, bp.chest.rot.z - roll * 0.48 * s);
+          const lUp = getB('leftUpperLeg');
+          if (lUp && bp.leftUpperLeg) lUp.rotation.set(bp.leftUpperLeg.rot.x - lKnee * 0.5 * s, bp.leftUpperLeg.rot.y - yaw, bp.leftUpperLeg.rot.z + legZ);
+          const rUp = getB('rightUpperLeg');
+          if (rUp && bp.rightUpperLeg) rUp.rotation.set(bp.rightUpperLeg.rot.x - rKnee * 0.5 * s, bp.rightUpperLeg.rot.y - yaw, bp.rightUpperLeg.rot.z + legZ);
+          const lLow = getB('leftLowerLeg');
+          if (lLow && bp.leftLowerLeg) lLow.rotation.set(bp.leftLowerLeg.rot.x + lKnee * s, bp.leftLowerLeg.rot.y, bp.leftLowerLeg.rot.z);
+          const rLow = getB('rightLowerLeg');
+          if (rLow && bp.rightLowerLeg) rLow.rotation.set(bp.rightLowerLeg.rot.x + rKnee * s, bp.rightLowerLeg.rot.y, bp.rightLowerLeg.rot.z);
+          const lFoot = getB('leftFoot');
+          if (lFoot && bp.leftFoot) lFoot.rotation.set(bp.leftFoot.rot.x - lKnee * 0.5 * s, bp.leftFoot.rot.y, bp.leftFoot.rot.z - legZ * 0.85);
+          const rFoot = getB('rightFoot');
+          if (rFoot && bp.rightFoot) rFoot.rotation.set(bp.rightFoot.rot.x - rKnee * 0.5 * s, bp.rightFoot.rot.y, bp.rightFoot.rot.z - legZ * 0.85);
+
           const rBack = Math.abs(backZ);
-          tailGrp.position.set(xPos + shiftX - Math.sin(yaw) * rBack, hipY, -Math.cos(yaw) * rBack);
+          tailGrp.position.set(xPos + shiftX - Math.sin(yaw) * rBack, hipY + dipY, -Math.cos(yaw) * rBack);
           tailGrp.rotation.set(0, yaw, roll);
         } else {
-          if (hips) { hips.position.copy(baseHipsPos); hips.rotation.copy(baseHipsRot); }
-          if (spine) spine.rotation.copy(baseSpineRot);
-          if (chest) chest.rotation.copy(baseChestRot);
+          Object.keys(bp).forEach((n) => {
+            const node = getB(n);
+            if (node) { node.position.copy(bp[n].pos); node.rotation.copy(bp[n].rot); }
+          });
           tailGrp.position.set(xPos, hipY, backZ);
           tailGrp.rotation.set(0, 0, 0);
         }
