@@ -164,6 +164,7 @@
         <button id="btn-play" class="primary" type="button">Pause</button>
         <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
         <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
+        <button id="btn-hip" type="button" aria-pressed="false">Hoftesving</button>
         <button id="btn-gauge" type="button" aria-pressed="true">Høydemåler</button>
         <a class="btn" href="./">← Enkeltvisning</a>
       </div>
@@ -365,6 +366,7 @@
         grp.add(mesh);
       });
       scene.add(grp);
+      return grp;
     }
 
     function updateTailFlex(phase) {
@@ -382,6 +384,11 @@
           yawY = wave * 0.58 * amp * stiff;
           rollZ = -wave * 0.14 * amp * stiff;
           pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
+        } else if (state.mode === 'hip') {
+          const wave = Math.sin(phase - 0.55 - u * 2.15);
+          yawY = wave * 0.72 * amp * stiff;
+          rollZ = -wave * 0.18 * amp * stiff;
+          pitchX = Math.cos(phase * 2 - 0.5 - u * 1.6) * 0.06 * amp * stiff;
         } else {
           pitchX = (Math.sin(phase - u * 1.1) * 0.5 + 0.5) * 0.62 * amp * stiff;
           yawY = Math.sin(phase * 0.5 - u * 1.2) * 0.12 * amp * stiff;
@@ -528,7 +535,7 @@
       const hits = rc.intersectObject(vrm.scene, true);
       const backZ = hits.length ? hits[0].point.z - 0.008 : -0.105;
 
-      createTailInstance(new THREE.Vector3(xPos, hipY, backZ));
+      const tailGrp = createTailInstance(new THREE.Vector3(xPos, hipY, backZ));
       addHeightGauge(xPos, hipY, backZ);
 
       const pill = document.getElementById(pillId);
@@ -536,16 +543,34 @@
         const figCm = Math.round((targetHeightM || rawH) * 100);
         pill.innerHTML = `<b>${labelName}</b> · ${figCm} cm · Halerot: <b>${(hipY * 100).toFixed(1)} cm</b>`;
       }
-      vrms.push(vrm);
+      const hipsNode = vrm.humanoid?.getNormalizedBoneNode('hips');
+      const spineNode = vrm.humanoid?.getNormalizedBoneNode('spine');
+      const chestNode = vrm.humanoid?.getNormalizedBoneNode('chest');
+      vrms.push({
+        vrm, tailGrp, xPos, hipY, backZ,
+        s: vrm.meta?.metaVersion === '0' ? -1 : 1,
+        baseHipsPos: hipsNode ? hipsNode.position.clone() : new THREE.Vector3(),
+        baseHipsRot: hipsNode ? hipsNode.rotation.clone() : new THREE.Euler(),
+        baseSpineRot: spineNode ? spineNode.rotation.clone() : new THREE.Euler(),
+        baseChestRot: chestNode ? chestNode.rotation.clone() : new THREE.Euler()
+      });
     }
 
     // Controls
     const btnPlay = document.getElementById('btn-play');
     const btnSway = document.getElementById('btn-sway');
     const btnLift = document.getElementById('btn-lift');
+    const btnHip = document.getElementById('btn-hip');
     btnPlay.addEventListener('click', () => { state.playing = !state.playing; btnPlay.textContent = state.playing ? 'Pause' : 'Spill av'; });
-    btnSway.addEventListener('click', () => { state.mode = 'sway'; btnSway.setAttribute('aria-pressed', 'true'); btnLift.setAttribute('aria-pressed', 'false'); });
-    btnLift.addEventListener('click', () => { state.mode = 'lift'; btnLift.setAttribute('aria-pressed', 'true'); btnSway.setAttribute('aria-pressed', 'false'); });
+    function setMoveMode(m) {
+      state.mode = m;
+      btnSway.setAttribute('aria-pressed', String(m === 'sway'));
+      btnLift.setAttribute('aria-pressed', String(m === 'lift'));
+      btnHip.setAttribute('aria-pressed', String(m === 'hip'));
+    }
+    btnSway.addEventListener('click', () => setMoveMode('sway'));
+    btnLift.addEventListener('click', () => setMoveMode('lift'));
+    btnHip.addEventListener('click', () => setMoveMode('hip'));
 
     const btnGauge = document.getElementById('btn-gauge');
     btnGauge.addEventListener('click', () => {
@@ -566,8 +591,33 @@
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
-      if (state.playing) state.phase += dt * 2.4;
-      vrms.forEach((v) => v.update(dt));
+      if (state.playing) state.phase += dt * (state.mode === 'hip' ? 4.2 : 2.4);
+      const w = Math.sin(state.phase), w2 = Math.cos(state.phase);
+      vrms.forEach((item) => {
+        const { vrm, tailGrp, xPos, hipY, backZ, s, baseHipsPos, baseHipsRot, baseSpineRot, baseChestRot } = item;
+        const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+        const spine = vrm.humanoid?.getNormalizedBoneNode('spine');
+        const chest = vrm.humanoid?.getNormalizedBoneNode('chest');
+        if (state.mode === 'hip') {
+          const shiftX = w * 0.028, yaw = w * 0.24, roll = w2 * 0.055;
+          if (hips) {
+            hips.position.set(baseHipsPos.x + shiftX * s, baseHipsPos.y, baseHipsPos.z);
+            hips.rotation.set(baseHipsRot.x, baseHipsRot.y + yaw, baseHipsRot.z + roll * s);
+          }
+          if (spine) spine.rotation.set(baseSpineRot.x, baseSpineRot.y - yaw * 0.55, baseSpineRot.z - roll * 0.55 * s);
+          if (chest) chest.rotation.set(baseChestRot.x, baseChestRot.y - yaw * 0.35, baseChestRot.z - roll * 0.35 * s);
+          const rBack = Math.abs(backZ);
+          tailGrp.position.set(xPos + shiftX - Math.sin(yaw) * rBack, hipY, -Math.cos(yaw) * rBack);
+          tailGrp.rotation.set(0, yaw, roll);
+        } else {
+          if (hips) { hips.position.copy(baseHipsPos); hips.rotation.copy(baseHipsRot); }
+          if (spine) spine.rotation.copy(baseSpineRot);
+          if (chest) chest.rotation.copy(baseChestRot);
+          tailGrp.position.set(xPos, hipY, backZ);
+          tailGrp.rotation.set(0, 0, 0);
+        }
+        vrm.update(dt);
+      });
       updateTailFlex(state.phase);
       controls.update();
       renderer.render(scene, camera);

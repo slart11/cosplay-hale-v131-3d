@@ -273,6 +273,7 @@
         <div class="grid-2" style="margin-top: 8px;">
           <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
           <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
+          <button id="btn-hip" type="button" aria-pressed="false" class="full">Hoftesving (naturlig sving)</button>
           <button id="btn-gauge" type="button" aria-pressed="true" class="full">Høydemåler (gulv → halerot)</button>
         </div>
       </section>
@@ -550,6 +551,12 @@
           yawY = wave * 0.58 * amp * stiff;
           rollZ = -wave * 0.14 * amp * stiff;
           pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
+        } else if (state.mode === 'hip') {
+          // Inertial whip lagging slightly behind the hip wiggle
+          const wave = Math.sin(phase - 0.55 - u * 2.15);
+          yawY = wave * 0.72 * amp * stiff;
+          rollZ = -wave * 0.18 * amp * stiff;
+          pitchX = Math.cos(phase * 2 - 0.5 - u * 1.6) * 0.06 * amp * stiff;
         } else {
           // Lift mode
           const liftWave = (Math.sin(phase - u * 1.1) * 0.5 + 0.5);
@@ -597,6 +604,74 @@
       setRot('rightUpperLeg', -0.02 * s, -0.03 * s,  0.03 * s);
       setRot('spine',         0.02 * s, 0, 0);
       setRot('head',         -0.02 * s, 0.12 * s, 0.01 * s);
+    }
+
+    let baseHipsPos = new THREE.Vector3();
+    let baseHipsRot = new THREE.Euler();
+    let baseSpineRot = new THREE.Euler();
+    let baseChestRot = new THREE.Euler();
+
+    function captureBasePose(vrm) {
+      const h = vrm.humanoid;
+      if (!h) return;
+      const hips = h.getNormalizedBoneNode('hips');
+      const spine = h.getNormalizedBoneNode('spine');
+      const chest = h.getNormalizedBoneNode('chest');
+      if (hips) { baseHipsPos.copy(hips.position); baseHipsRot.copy(hips.rotation); }
+      if (spine) baseSpineRot.copy(spine.rotation);
+      if (chest) baseChestRot.copy(chest.rotation);
+    }
+
+    function applyHipWiggle(vrm, phase) {
+      const h = vrm.humanoid;
+      if (!h) return;
+      const hips = h.getNormalizedBoneNode('hips');
+      const spine = h.getNormalizedBoneNode('spine');
+      const chest = h.getNormalizedBoneNode('chest');
+      const s = vrm.meta?.metaVersion === '0' ? -1 : 1;
+
+      const mountY = baseTailMountPos.y + state.heightOffsetMm * 0.001;
+      const mountZ = baseTailMountPos.z - state.depthOffsetMm * 0.001;
+
+      if (state.mode === 'hip') {
+        const w = Math.sin(phase);
+        const w2 = Math.cos(phase);
+        const shiftX = w * 0.028;
+        const yaw = w * 0.24;
+        const roll = w2 * 0.055;
+
+        if (hips) {
+          hips.position.set(baseHipsPos.x + shiftX * s, baseHipsPos.y, baseHipsPos.z);
+          hips.rotation.set(baseHipsRot.x, baseHipsRot.y + yaw, baseHipsRot.z + roll * s);
+        }
+        // Counter-rotate upper torso so head & shoulders stay naturally balanced
+        if (spine) spine.rotation.set(baseSpineRot.x, baseSpineRot.y - yaw * 0.55, baseSpineRot.z - roll * 0.55 * s);
+        if (chest) chest.rotation.set(baseChestRot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015, baseChestRot.y - yaw * 0.35, baseChestRot.z - roll * 0.35 * s);
+
+        // Keep belt mount glued to the wiggling hips
+        const rBack = Math.abs(mountZ);
+        tailAnchor.position.set(
+          baseTailMountPos.x + shiftX - Math.sin(yaw) * rBack,
+          mountY,
+          -Math.cos(yaw) * rBack
+        );
+        tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), yaw, roll);
+      } else {
+        if (hips) {
+          hips.position.copy(baseHipsPos);
+          hips.rotation.copy(baseHipsRot);
+        }
+        if (spine) spine.rotation.copy(baseSpineRot);
+        if (chest) {
+          chest.rotation.set(
+            baseChestRot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015,
+            baseChestRot.y,
+            baseChestRot.z
+          );
+        }
+        tailAnchor.position.set(baseTailMountPos.x, mountY, mountZ);
+        tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), 0, 0);
+      }
     }
 
     function positionTailOnVrm(vrm) {
@@ -773,6 +848,7 @@
       scene.add(vrm.scene);
       currentVrm = vrm;
       applyCosplayPose(vrm);
+      captureBasePose(vrm);
       vrm.update(0);
 
       // Normalize character to exact real-world human height (1.65 m or 1.75 m) while keeping V131 tail at exact 1:1 mm scale
@@ -824,22 +900,22 @@
     const btnPlay = document.getElementById('btn-play');
     const btnSway = document.getElementById('btn-sway');
     const btnLift = document.getElementById('btn-lift');
+    const btnHip = document.getElementById('btn-hip');
 
     btnPlay.addEventListener('click', () => {
       state.playing = !state.playing;
       btnPlay.textContent = state.playing ? 'Sett på pause' : 'Spill av';
     });
 
-    btnSway.addEventListener('click', () => {
-      state.mode = 'sway';
-      btnSway.setAttribute('aria-pressed', 'true');
-      btnLift.setAttribute('aria-pressed', 'false');
-    });
-    btnLift.addEventListener('click', () => {
-      state.mode = 'lift';
-      btnLift.setAttribute('aria-pressed', 'true');
-      btnSway.setAttribute('aria-pressed', 'false');
-    });
+    function setMoveMode(m) {
+      state.mode = m;
+      btnSway.setAttribute('aria-pressed', String(m === 'sway'));
+      btnLift.setAttribute('aria-pressed', String(m === 'lift'));
+      btnHip.setAttribute('aria-pressed', String(m === 'hip'));
+    }
+    btnSway.addEventListener('click', () => setMoveMode('sway'));
+    btnLift.addEventListener('click', () => setMoveMode('lift'));
+    btnHip.addEventListener('click', () => setMoveMode('hip'));
 
     const btnGauge = document.getElementById('btn-gauge');
     btnGauge.addEventListener('click', () => {
@@ -1011,15 +1087,12 @@
       const dt = Math.min(clock.getDelta(), 0.05);
 
       if (state.playing) {
-        state.phase += dt * 2.4 * state.speed;
+        const freq = state.mode === 'hip' ? 4.2 : 2.4;
+        state.phase += dt * freq * state.speed;
       }
 
       if (currentVrm) {
-        // Subtle idle breathing
-        const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest');
-        if (chest) {
-          chest.rotation.x = Math.sin(clock.elapsedTime * 1.8) * 0.015;
-        }
+        applyHipWiggle(currentVrm, state.phase);
         currentVrm.update(dt);
       }
 
