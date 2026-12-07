@@ -273,7 +273,8 @@
         <div class="grid-2" style="margin-top: 8px;">
           <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
           <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
-          <button id="btn-hip" type="button" aria-pressed="false" class="full">Hoftesving (naturlig sving)</button>
+          <button id="btn-hip" type="button" aria-pressed="false" class="full">Hoftesving (ekte Mocap)</button>
+          <button id="btn-idle" type="button" aria-pressed="false" class="full">Naturlig ståing (ekte Mocap)</button>
           <button id="btn-gauge" type="button" aria-pressed="true" class="full">Høydemåler (gulv → halerot)</button>
         </div>
       </section>
@@ -551,12 +552,13 @@
           yawY = wave * 0.58 * amp * stiff;
           rollZ = -wave * 0.14 * amp * stiff;
           pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
-        } else if (state.mode === 'hip') {
-          // Inertial whip lagging slightly behind the hip wiggle
-          const wave = Math.sin(phase - 0.55 - u * 2.15);
-          yawY = wave * 0.72 * amp * stiff;
-          rollZ = -wave * 0.18 * amp * stiff;
-          pitchX = Math.cos(phase * 2 - 0.5 - u * 1.6) * 0.06 * amp * stiff;
+        } else if (state.mode === 'hip' || state.mode === 'idle') {
+          // Physics-driven spring-pendulum flex driven by real mocap hip motion!
+          const lagIdx = Math.min(tailHistory.length - 1, Math.floor(u * 14));
+          const histYaw = tailHistory[lagIdx] || 0;
+          yawY = histYaw * 0.85 * stiff;
+          rollZ = -histYaw * 0.18 * stiff;
+          pitchX = Math.abs(histYaw) * 0.10 * stiff;
         } else {
           // Lift mode
           const liftWave = (Math.sin(phase - u * 1.1) * 0.5 + 0.5);
@@ -606,105 +608,179 @@
       setRot('head',         -0.02 * s, 0.12 * s, 0.01 * s);
     }
 
-    let basePose = {};
+    // --- Official Pixiv Mixamo -> VRM Mocap Retargeter ---
+    const MIXAMO_VRM_RIG_MAP = {
+      'mixamorig:Hips': 'hips',
+      'mixamorig:Spine': 'spine',
+      'mixamorig:Spine1': 'chest',
+      'mixamorig:Spine2': 'upperChest',
+      'mixamorig:Neck': 'neck',
+      'mixamorig:Head': 'head',
+      'mixamorig:LeftShoulder': 'leftShoulder',
+      'mixamorig:LeftArm': 'leftUpperArm',
+      'mixamorig:LeftForeArm': 'leftLowerArm',
+      'mixamorig:LeftHand': 'leftHand',
+      'mixamorig:RightShoulder': 'rightShoulder',
+      'mixamorig:RightArm': 'rightUpperArm',
+      'mixamorig:RightForeArm': 'rightLowerArm',
+      'mixamorig:RightHand': 'rightHand',
+      'mixamorig:LeftUpLeg': 'leftUpperLeg',
+      'mixamorig:LeftLeg': 'leftLowerLeg',
+      'mixamorig:LeftFoot': 'leftFoot',
+      'mixamorig:LeftToeBase': 'leftToes',
+      'mixamorig:RightUpLeg': 'rightUpperLeg',
+      'mixamorig:RightLeg': 'rightLowerLeg',
+      'mixamorig:RightFoot': 'rightFoot',
+      'mixamorig:RightToeBase': 'rightToes'
+    };
 
-    function captureBasePose(vrm) {
-      basePose = {};
-      const h = vrm.humanoid;
-      if (!h) return;
-      ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
-       'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'
-      ].forEach((n) => {
-        const node = h.getNormalizedBoneNode(n);
-        if (node) basePose[n] = { pos: node.position.clone(), rot: node.rotation.clone() };
-      });
+    const rawMocapCache = {};
+    let currentMixer = null;
+    let currentAction = null;
+    let tailLocalOffsetInHips = new THREE.Vector3(0, 0, -0.10);
+    let tailBaseWorldQuatInv = new THREE.Quaternion();
+    let prevHipYaw = 0;
+    let springAngle = 0;
+    let springVel = 0;
+    const tailHistory = new Array(20).fill(0);
+
+    async function loadRawMocap(url) {
+      if (rawMocapCache[url]) return rawMocapCache[url];
+      const gltf = await gltfLoader.loadAsync(url);
+      rawMocapCache[url] = gltf;
+      return gltf;
     }
 
-    function applyHipWiggle(vrm, phase) {
-      const h = vrm.humanoid;
-      if (!h) return;
-      const s = vrm.meta?.metaVersion === '0' ? -1 : 1;
-      const getB = (n) => h.getNormalizedBoneNode(n);
-      const resetB = (n) => {
-        const node = getB(n), bp = basePose[n];
-        if (node && bp) { node.position.copy(bp.pos); node.rotation.copy(bp.rot); }
-      };
+    function retargetMixamoToVrm(asset, vrm) {
+      const clip = asset.animations[0];
+      if (!clip) return null;
+      const tracks = [];
+      const restRotationInverse = new THREE.Quaternion();
+      const parentRestWorldRotation = new THREE.Quaternion();
+      const _quatA = new THREE.Quaternion();
 
+      asset.scene.updateMatrixWorld(true);
+      const motionHips = asset.scene.getObjectByName('mixamorig:Hips');
+      const motionHipsHeight = motionHips ? Math.abs(motionHips.position.y) : 1.0;
+      const vrmHips = vrm.humanoid.getNormalizedBoneNode('hips');
+      const vrmHipsY = vrmHips ? vrmHips.getWorldPosition(new THREE.Vector3()).y : 0.9;
+      const vrmRootY = vrm.scene.getWorldPosition(new THREE.Vector3()).y;
+      const vrmHipsHeight = Math.abs(vrmHipsY - vrmRootY);
+      const hipsPositionScale = (vrmHipsHeight / (motionHipsHeight || 1)) / (vrm.scene.scale.y || 1);
+      const isVrm0 = vrm.meta?.metaVersion === '0';
+
+      clip.tracks.forEach((track) => {
+        const split = track.name.split('.');
+        const mixamoRigName = split[0];
+        const propertyName = split[1];
+        const vrmBoneName = MIXAMO_VRM_RIG_MAP[mixamoRigName];
+        const vrmNodeName = vrm.humanoid?.getNormalizedBoneNode(vrmBoneName)?.name;
+        const mixamoRigNode = asset.scene.getObjectByName(mixamoRigName);
+        if (!vrmNodeName || !mixamoRigNode) return;
+
+        mixamoRigNode.getWorldQuaternion(restRotationInverse).invert();
+        if (mixamoRigNode.parent) {
+          mixamoRigNode.parent.getWorldQuaternion(parentRestWorldRotation);
+        } else {
+          parentRestWorldRotation.identity();
+        }
+
+        if (track instanceof THREE.QuaternionKeyframeTrack) {
+          const values = track.values.slice();
+          for (let i = 0; i < values.length; i += 4) {
+            _quatA.fromArray(values, i);
+            _quatA.premultiply(parentRestWorldRotation).multiply(restRotationInverse);
+            _quatA.toArray(values, i);
+          }
+          tracks.push(new THREE.QuaternionKeyframeTrack(
+            `${vrmNodeName}.${propertyName}`,
+            track.times,
+            values.map((v, i) => (isVrm0 && i % 2 === 0 ? -v : v))
+          ));
+        } else if (track instanceof THREE.VectorKeyframeTrack && vrmBoneName === 'hips') {
+          const values = track.values.map((v, i) => (isVrm0 && i % 3 !== 1 ? -v : v) * hipsPositionScale);
+          tracks.push(new THREE.VectorKeyframeTrack(`${vrmNodeName}.${propertyName}`, track.times, values));
+        }
+      });
+      return new THREE.AnimationClip('vrmMocap', clip.duration, tracks);
+    }
+
+    async function activateMocap(url) {
+      if (!currentVrm) return;
+      const asset = await loadRawMocap(url);
+      if (!currentVrm) return;
+      const clip = retargetMixamoToVrm(asset, currentVrm);
+      if (!clip) return;
+      if (currentMixer) currentMixer.stopAllAction();
+      currentMixer = new THREE.AnimationMixer(currentVrm.scene);
+      currentAction = currentMixer.clipAction(clip);
+      currentAction.reset().play();
+      prevHipYaw = 0;
+      springAngle = 0;
+      springVel = 0;
+      tailHistory.fill(0);
+    }
+
+    function stopMocapAndRestorePose() {
+      if (currentMixer) {
+        currentMixer.stopAllAction();
+        currentMixer = null;
+        currentAction = null;
+      }
+      if (currentVrm) {
+        currentVrm.humanoid?.resetNormalizedPose();
+        applyCosplayPose(currentVrm);
+        currentVrm.update(0);
+        updateTailTransform();
+      }
+    }
+
+    function syncTailToMocapHips(dt) {
+      if (!currentVrm) return;
+      const hips = currentVrm.humanoid?.getNormalizedBoneNode('hips');
+      if (!hips) return;
+      hips.updateWorldMatrix(true, false);
+      const wp = new THREE.Vector3();
+      const wq = new THREE.Quaternion();
+      hips.getWorldPosition(wp);
+      hips.getWorldQuaternion(wq);
+
+      // Compute relative rotation from rest hips quaternion
+      const deltaQ = wq.clone().multiply(tailBaseWorldQuatInv);
+      const offsetWorld = tailLocalOffsetInHips.clone().applyQuaternion(deltaQ);
+      tailAnchor.position.copy(wp).add(offsetWorld);
+      tailAnchor.quaternion.copy(deltaQ);
+
+      // Extract hip yaw to drive realistic spring-pendulum TPU tail whip!
+      const euler = new THREE.Euler().setFromQuaternion(deltaQ, 'YXZ');
+      const hipYaw = euler.y;
+      const hipYawVel = (hipYaw - prevHipYaw) / Math.max(dt, 0.004);
+      prevHipYaw = hipYaw;
+
+      // Damped spring driven by hip angular acceleration/velocity
+      const targetForce = -hipYawVel * 0.22 - hipYaw * 1.4;
+      const stiffness = 28.0;
+      const damping = 5.2;
+      const accel = (targetForce - springAngle) * stiffness - springVel * damping;
+      springVel += accel * dt;
+      springAngle = Math.max(-0.95, Math.min(0.95, springAngle + springVel * dt));
+
+      tailHistory.unshift(springAngle);
+      tailHistory.pop();
+    }
+
+    function captureTailHipsAttachment(vrm) {
+      const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+      if (!hips) return;
+      hips.updateWorldMatrix(true, false);
+      const wp = new THREE.Vector3();
+      const wq = new THREE.Quaternion();
+      hips.getWorldPosition(wp);
+      hips.getWorldQuaternion(wq);
+      tailBaseWorldQuatInv.copy(wq).invert();
       const mountY = baseTailMountPos.y + state.heightOffsetMm * 0.001;
       const mountZ = baseTailMountPos.z - state.depthOffsetMm * 0.001;
-
-      if (state.mode === 'hip') {
-        const w = Math.sin(phase);
-        const w2 = Math.cos(phase);
-        // Strong, unmistakable hip sway + hip twist while feet & shoulders stay steady
-        const shiftX = w * 0.048;
-        const dipY = -Math.abs(w) * 0.014;
-        const yaw = w * 0.28;
-        const roll = w * 0.095;
-
-        const hips = getB('hips');
-        if (hips && basePose.hips) {
-          hips.position.set(basePose.hips.pos.x + shiftX * s, basePose.hips.pos.y + dipY, basePose.hips.pos.z);
-          hips.rotation.set(basePose.hips.rot.x, basePose.hips.rot.y + yaw, basePose.hips.rot.z + roll * s);
-        }
-
-        // Counter-rotate upper body so shoulders & head stay level and facing forward
-        const spine = getB('spine');
-        if (spine && basePose.spine) {
-          spine.rotation.set(basePose.spine.rot.x, basePose.spine.rot.y - yaw * 0.58, basePose.spine.rot.z - roll * 0.72 * s);
-        }
-        const chest = getB('chest');
-        if (chest && basePose.chest) {
-          chest.rotation.set(basePose.chest.rot.x + Math.sin(clock.elapsedTime * 1.8) * 0.012, basePose.chest.rot.y - yaw * 0.42, basePose.chest.rot.z - roll * 0.48 * s);
-        }
-
-        // Counter-rotate legs so both feet stay planted on the ground!
-        const legZ = (-roll - shiftX * 1.15) * s;
-        const lKnee = Math.max(0, w) * 0.12;
-        const rKnee = Math.max(0, -w) * 0.12;
-
-        const lUp = getB('leftUpperLeg');
-        if (lUp && basePose.leftUpperLeg) {
-          lUp.rotation.set(basePose.leftUpperLeg.rot.x - lKnee * 0.5 * s, basePose.leftUpperLeg.rot.y - yaw, basePose.leftUpperLeg.rot.z + legZ);
-        }
-        const rUp = getB('rightUpperLeg');
-        if (rUp && basePose.rightUpperLeg) {
-          rUp.rotation.set(basePose.rightUpperLeg.rot.x - rKnee * 0.5 * s, basePose.rightUpperLeg.rot.y - yaw, basePose.rightUpperLeg.rot.z + legZ);
-        }
-        const lLow = getB('leftLowerLeg');
-        if (lLow && basePose.leftLowerLeg) {
-          lLow.rotation.set(basePose.leftLowerLeg.rot.x + lKnee * s, basePose.leftLowerLeg.rot.y, basePose.leftLowerLeg.rot.z);
-        }
-        const rLow = getB('rightLowerLeg');
-        if (rLow && basePose.rightLowerLeg) {
-          rLow.rotation.set(basePose.rightLowerLeg.rot.x + rKnee * s, basePose.rightLowerLeg.rot.y, basePose.rightLowerLeg.rot.z);
-        }
-        const lFoot = getB('leftFoot');
-        if (lFoot && basePose.leftFoot) {
-          lFoot.rotation.set(basePose.leftFoot.rot.x - lKnee * 0.5 * s, basePose.leftFoot.rot.y, basePose.leftFoot.rot.z - legZ * 0.85);
-        }
-        const rFoot = getB('rightFoot');
-        if (rFoot && basePose.rightFoot) {
-          rFoot.rotation.set(basePose.rightFoot.rot.x - rKnee * 0.5 * s, basePose.rightFoot.rot.y, basePose.rightFoot.rot.z - legZ * 0.85);
-        }
-
-        // Belt mount locked to the wiggling hips
-        const rBack = Math.abs(mountZ);
-        tailAnchor.position.set(
-          baseTailMountPos.x + shiftX - Math.sin(yaw) * rBack,
-          mountY + dipY,
-          -Math.cos(yaw) * rBack
-        );
-        tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), yaw, roll);
-      } else {
-        Object.keys(basePose).forEach(resetB);
-        const chest = getB('chest');
-        if (chest && basePose.chest) {
-          chest.rotation.x = basePose.chest.rot.x + Math.sin(clock.elapsedTime * 1.8) * 0.015;
-        }
-        tailAnchor.position.set(baseTailMountPos.x, mountY, mountZ);
-        tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), 0, 0);
-      }
+      tailLocalOffsetInHips.set(baseTailMountPos.x - wp.x, mountY - wp.y, mountZ - wp.z);
     }
 
     function positionTailOnVrm(vrm) {
@@ -880,8 +956,8 @@
 
       scene.add(vrm.scene);
       currentVrm = vrm;
+      if (currentMixer) { currentMixer.stopAllAction(); currentMixer = null; }
       applyCosplayPose(vrm);
-      captureBasePose(vrm);
       vrm.update(0);
 
       // Normalize character to exact real-world human height (1.65 m or 1.75 m) while keeping V131 tail at exact 1:1 mm scale
@@ -903,6 +979,9 @@
       }
 
       positionTailOnVrm(vrm);
+      captureTailHipsAttachment(vrm);
+      if (state.mode === 'hip') activateMocap('./anim/Samba_Dancing.glb');
+      else if (state.mode === 'idle') activateMocap('./anim/Catwalk_Idle_01.glb');
 
       loadingEl.classList.add('hidden');
     }
@@ -934,6 +1013,7 @@
     const btnSway = document.getElementById('btn-sway');
     const btnLift = document.getElementById('btn-lift');
     const btnHip = document.getElementById('btn-hip');
+    const btnIdle = document.getElementById('btn-idle');
 
     btnPlay.addEventListener('click', () => {
       state.playing = !state.playing;
@@ -945,10 +1025,19 @@
       btnSway.setAttribute('aria-pressed', String(m === 'sway'));
       btnLift.setAttribute('aria-pressed', String(m === 'lift'));
       btnHip.setAttribute('aria-pressed', String(m === 'hip'));
+      btnIdle.setAttribute('aria-pressed', String(m === 'idle'));
+      if (m === 'hip') {
+        activateMocap('./anim/Samba_Dancing.glb');
+      } else if (m === 'idle') {
+        activateMocap('./anim/Catwalk_Idle_01.glb');
+      } else {
+        stopMocapAndRestorePose();
+      }
     }
     btnSway.addEventListener('click', () => setMoveMode('sway'));
     btnLift.addEventListener('click', () => setMoveMode('lift'));
     btnHip.addEventListener('click', () => setMoveMode('hip'));
+    btnIdle.addEventListener('click', () => setMoveMode('idle'));
 
     const btnGauge = document.getElementById('btn-gauge');
     btnGauge.addEventListener('click', () => {
@@ -1120,13 +1209,19 @@
       const dt = Math.min(clock.getDelta(), 0.05);
 
       if (state.playing) {
-        const freq = state.mode === 'hip' ? 4.2 : 2.4;
-        state.phase += dt * freq * state.speed;
+        state.phase += dt * 2.4 * state.speed;
       }
 
       if (currentVrm) {
-        applyHipWiggle(currentVrm, state.phase);
-        currentVrm.update(dt);
+        if ((state.mode === 'hip' || state.mode === 'idle') && currentMixer) {
+          if (state.playing) currentMixer.update(dt);
+          currentVrm.update(dt);
+          if (state.playing) syncTailToMocapHips(dt);
+        } else {
+          const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest');
+          if (chest) chest.rotation.x = Math.sin(clock.elapsedTime * 1.8) * 0.015;
+          currentVrm.update(dt);
+        }
       }
 
       updateTailFlex(state.phase);
