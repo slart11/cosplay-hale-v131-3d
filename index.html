@@ -610,28 +610,28 @@
 
     // --- Official Pixiv Mixamo -> VRM Mocap Retargeter ---
     const MIXAMO_VRM_RIG_MAP = {
-      'mixamorig:Hips': 'hips',
-      'mixamorig:Spine': 'spine',
-      'mixamorig:Spine1': 'chest',
-      'mixamorig:Spine2': 'upperChest',
-      'mixamorig:Neck': 'neck',
-      'mixamorig:Head': 'head',
-      'mixamorig:LeftShoulder': 'leftShoulder',
-      'mixamorig:LeftArm': 'leftUpperArm',
-      'mixamorig:LeftForeArm': 'leftLowerArm',
-      'mixamorig:LeftHand': 'leftHand',
-      'mixamorig:RightShoulder': 'rightShoulder',
-      'mixamorig:RightArm': 'rightUpperArm',
-      'mixamorig:RightForeArm': 'rightLowerArm',
-      'mixamorig:RightHand': 'rightHand',
-      'mixamorig:LeftUpLeg': 'leftUpperLeg',
-      'mixamorig:LeftLeg': 'leftLowerLeg',
-      'mixamorig:LeftFoot': 'leftFoot',
-      'mixamorig:LeftToeBase': 'leftToes',
-      'mixamorig:RightUpLeg': 'rightUpperLeg',
-      'mixamorig:RightLeg': 'rightLowerLeg',
-      'mixamorig:RightFoot': 'rightFoot',
-      'mixamorig:RightToeBase': 'rightToes'
+      mixamorigHips: 'hips',
+      mixamorigSpine: 'spine',
+      mixamorigSpine1: 'chest',
+      mixamorigSpine2: 'upperChest',
+      mixamorigNeck: 'neck',
+      mixamorigHead: 'head',
+      mixamorigLeftShoulder: 'leftShoulder',
+      mixamorigLeftArm: 'leftUpperArm',
+      mixamorigLeftForeArm: 'leftLowerArm',
+      mixamorigLeftHand: 'leftHand',
+      mixamorigRightShoulder: 'rightShoulder',
+      mixamorigRightArm: 'rightUpperArm',
+      mixamorigRightForeArm: 'rightLowerArm',
+      mixamorigRightHand: 'rightHand',
+      mixamorigLeftUpLeg: 'leftUpperLeg',
+      mixamorigLeftLeg: 'leftLowerLeg',
+      mixamorigLeftFoot: 'leftFoot',
+      mixamorigLeftToeBase: 'leftToes',
+      mixamorigRightUpLeg: 'rightUpperLeg',
+      mixamorigRightLeg: 'rightLowerLeg',
+      mixamorigRightFoot: 'rightFoot',
+      mixamorigRightToeBase: 'rightToes'
     };
 
     const rawMocapCache = {};
@@ -660,8 +660,16 @@
       const _quatA = new THREE.Quaternion();
 
       asset.scene.updateMatrixWorld(true);
-      const motionHips = asset.scene.getObjectByName('mixamorig:Hips');
-      const motionHipsHeight = motionHips ? Math.abs(motionHips.position.y) : 1.0;
+      const findMixamoNode = (rawName) => {
+        const clean = rawName.replace(/:/g, '');
+        let found = asset.scene.getObjectByName(rawName) || asset.scene.getObjectByName(clean);
+        if (!found) {
+          asset.scene.traverse((o) => { if (!found && o.name && o.name.replace(/:/g, '') === clean) found = o; });
+        }
+        return found;
+      };
+      const motionHips = findMixamoNode('mixamorigHips');
+      const motionHipsHeight = motionHips ? Math.abs(motionHips.getWorldPosition(new THREE.Vector3()).y) : 1.0;
       const vrmHips = vrm.humanoid.getNormalizedBoneNode('hips');
       const vrmHipsY = vrmHips ? vrmHips.getWorldPosition(new THREE.Vector3()).y : 0.9;
       const vrmRootY = vrm.scene.getWorldPosition(new THREE.Vector3()).y;
@@ -672,10 +680,11 @@
       clip.tracks.forEach((track) => {
         const split = track.name.split('.');
         const mixamoRigName = split[0];
+        const cleanName = mixamoRigName.replace(/:/g, '');
         const propertyName = split[1];
-        const vrmBoneName = MIXAMO_VRM_RIG_MAP[mixamoRigName];
+        const vrmBoneName = MIXAMO_VRM_RIG_MAP[cleanName];
         const vrmNodeName = vrm.humanoid?.getNormalizedBoneNode(vrmBoneName)?.name;
-        const mixamoRigNode = asset.scene.getObjectByName(mixamoRigName);
+        const mixamoRigNode = findMixamoNode(mixamoRigName);
         if (!vrmNodeName || !mixamoRigNode) return;
 
         mixamoRigNode.getWorldQuaternion(restRotationInverse).invert();
@@ -1047,136 +1056,6 @@
     });
 
     // Tail is permanently matte-satin black (#1c2026)
-
-    // --- Custom T-shirt Texture Generator for Standard (Tops_01_CLOTH) ---
-    let origTopsImg = null;
-    const topsImgLoader = new Image();
-    topsImgLoader.crossOrigin = 'anonymous';
-    topsImgLoader.src = './tops_orig.png';
-    topsImgLoader.onload = () => {
-      origTopsImg = topsImgLoader;
-      if (currentVrm) applyShirtPreset(state.shirtPreset);
-    };
-
-    const shirtPresets = {
-      cyber:  { base: '#cfd7e0', shade: '#a8b4c2', accent: '#1b6d7a', accent2: '#1f2933', trim: '#b8c3cf', label: 'V131' },
-      petrol: { base: '#b8d7e8', shade: '#8fb4c9', accent: '#1d4d63', accent2: '#16303d', trim: '#9bc0d4', label: 'V131' },
-      coral:  { base: '#ebd0cb', shade: '#cca6a0', accent: '#7a2f2c', accent2: '#471e1c', trim: '#d9b5ae', label: 'V131' },
-      olive:  { base: '#cdd9c8', shade: '#a6b89f', accent: '#2e4730', accent2: '#1e2e20', trim: '#b4c4ae', label: 'V131' },
-      white:  { base: null }
-    };
-    state.shirtPreset = 'cyber';
-
-    function buildShirtTexture(presetKey) {
-      if (!origTopsImg) return null;
-      const p = shirtPresets[presetKey] || shirtPresets.cyber;
-      const w = origTopsImg.naturalWidth || 1024;
-      const h = origTopsImg.naturalHeight || 2048;
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const ctx = c.getContext('2d');
-
-      // Draw original fabric shading & seams
-      ctx.drawImage(origTopsImg, 0, 0, w, h);
-
-      if (p.base) {
-        // Multiply base fabric color over original white folds/seams
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = p.base;
-        ctx.fillRect(0, 0, w, h);
-
-        // Subtle vertical gradient depth
-        const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
-        grad.addColorStop(0.5, 'rgba(0,0,0,0.05)');
-        grad.addColorStop(1, 'rgba(0,0,0,0.08)');
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-
-        // --- Front chest minimalist geometric graphic (top half: y ~ 0.16..0.34) ---
-        ctx.save();
-        ctx.translate(w * 0.50, h * 0.235);
-        // Geometric diamond + cyber bars
-        ctx.strokeStyle = p.accent;
-        ctx.lineWidth = w * 0.008;
-        ctx.beginPath();
-        ctx.moveTo(0, -w * 0.11);
-        ctx.lineTo(w * 0.11, 0);
-        ctx.lineTo(0, w * 0.11);
-        ctx.lineTo(-w * 0.11, 0);
-        ctx.closePath();
-        ctx.stroke();
-
-        ctx.fillStyle = p.accent;
-        ctx.globalAlpha = 0.22;
-        ctx.fill();
-        ctx.globalAlpha = 1.0;
-
-        // Horizontal ribbed motif inspired by the V131 tail
-        ctx.fillStyle = p.accent2;
-        for (let i = -2; i <= 2; i++) {
-          const bw = (3 - Math.abs(i)) * w * 0.036;
-          ctx.fillRect(-bw * 0.5, i * w * 0.022 - w * 0.006, bw, w * 0.011);
-        }
-
-        // Clean technical subtitle
-        ctx.font = `700 ${Math.round(w * 0.036)}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = p.accent2;
-        ctx.fillText('SERIES // V131', 0, w * 0.165);
-        ctx.restore();
-
-        // --- Back upper shoulder print (bottom half: y ~ 0.65..0.72, safely above belt mount!) ---
-        ctx.save();
-        ctx.translate(w * 0.50, h * 0.675);
-        ctx.fillStyle = p.accent;
-        ctx.fillRect(-w * 0.12, -w * 0.012, w * 0.24, w * 0.007);
-        ctx.font = `700 ${Math.round(w * 0.030)}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = p.accent2;
-        ctx.globalAlpha = 0.85;
-        ctx.fillText('COSPLAY LAB · V131', 0, w * 0.034);
-        ctx.restore();
-      }
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.flipY = false;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      return tex;
-    }
-
-    function applyShirtPreset(presetKey) {
-      state.shirtPreset = presetKey;
-      if (!currentVrm || !origTopsImg || currentVrmUrl !== './VRoid_Sample.vrm') return;
-      const tex = buildShirtTexture(presetKey);
-      if (!tex) return;
-      const p = shirtPresets[presetKey] || shirtPresets.cyber;
-
-      currentVrm.scene.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => {
-          if (m && m.name && m.name.includes('Tops_01_CLOTH')) {
-            m.map = tex;
-            if ('shadeMultiplyTexture' in m) m.shadeMultiplyTexture = tex;
-            if ('shadeColorFactor' in m && m.shadeColorFactor?.set) {
-              m.shadeColorFactor.set(p.base ? p.shade : '#d8dce2');
-            }
-            m.needsUpdate = true;
-          }
-        });
-      });
-    }
-
-    document.querySelectorAll('[data-shirt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-shirt]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-        btn.setAttribute('aria-pressed', 'true');
-        applyShirtPreset(btn.dataset.shirt);
-      });
-    });
 
     // Preset VRM character switcher
     document.querySelectorAll('[data-vrm]').forEach((btn) => {
