@@ -989,7 +989,7 @@
 
       positionTailOnVrm(vrm);
       captureTailHipsAttachment(vrm);
-      if (state.mode === 'hip') activateMocap('./anim/Samba_Dancing.glb');
+      if (state.mode === 'hip') activateMocap('./anim/Belly_Dance.glb');
       else if (state.mode === 'idle') activateMocap('./anim/Catwalk_Idle_01.glb');
 
       loadingEl.classList.add('hidden');
@@ -1036,7 +1036,7 @@
       btnHip.setAttribute('aria-pressed', String(m === 'hip'));
       btnIdle.setAttribute('aria-pressed', String(m === 'idle'));
       if (m === 'hip') {
-        activateMocap('./anim/Samba_Dancing.glb');
+        activateMocap('./anim/Belly_Dance.glb');
       } else if (m === 'idle') {
         activateMocap('./anim/Catwalk_Idle_01.glb');
       } else {
