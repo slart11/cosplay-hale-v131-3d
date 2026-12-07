@@ -651,7 +651,7 @@
       return gltf;
     }
 
-    function retargetMixamoToVrm(asset, vrm) {
+    function retargetMixamoToVrm(asset, vrm, lowerBodyOnly = false) {
       const clip = asset.animations[0];
       if (!clip) return null;
       const tracks = [];
@@ -683,6 +683,11 @@
         const cleanName = mixamoRigName.replace(/:/g, '');
         const propertyName = split[1];
         const vrmBoneName = MIXAMO_VRM_RIG_MAP[cleanName];
+        if (!vrmBoneName) return;
+        // In lowerBodyOnly mode, keep arms & hands relaxed at sides (no dance arm waving!)
+        if (lowerBodyOnly && (vrmBoneName.includes('Arm') || vrmBoneName.includes('Shoulder') || vrmBoneName.includes('Hand'))) {
+          return;
+        }
         const vrmNodeName = vrm.humanoid?.getNormalizedBoneNode(vrmBoneName)?.name;
         const mixamoRigNode = findMixamoNode(mixamoRigName);
         if (!vrmNodeName || !mixamoRigNode) return;
@@ -714,11 +719,14 @@
       return new THREE.AnimationClip('vrmMocap', clip.duration, tracks);
     }
 
-    async function activateMocap(url) {
+    async function activateMocap(url, lowerBodyOnly = false) {
       if (!currentVrm) return;
       const asset = await loadRawMocap(url);
       if (!currentVrm) return;
-      const clip = retargetMixamoToVrm(asset, currentVrm);
+      // Reset to natural standing pose first so un-animated arm bones stay relaxed at sides
+      currentVrm.humanoid?.resetNormalizedPose();
+      applyCosplayPose(currentVrm);
+      const clip = retargetMixamoToVrm(asset, currentVrm, lowerBodyOnly);
       if (!clip) return;
       if (currentMixer) currentMixer.stopAllAction();
       currentMixer = new THREE.AnimationMixer(currentVrm.scene);
@@ -989,8 +997,8 @@
 
       positionTailOnVrm(vrm);
       captureTailHipsAttachment(vrm);
-      if (state.mode === 'hip') activateMocap('./anim/Belly_Dance.glb');
-      else if (state.mode === 'idle') activateMocap('./anim/Catwalk_Idle_01.glb');
+      if (state.mode === 'hip') activateMocap('./anim/Belly_Dance.glb', true);
+      else if (state.mode === 'idle') activateMocap('./anim/Catwalk_Idle_01.glb', false);
 
       loadingEl.classList.add('hidden');
     }
@@ -1036,9 +1044,9 @@
       btnHip.setAttribute('aria-pressed', String(m === 'hip'));
       btnIdle.setAttribute('aria-pressed', String(m === 'idle'));
       if (m === 'hip') {
-        activateMocap('./anim/Belly_Dance.glb');
+        activateMocap('./anim/Belly_Dance.glb', true);
       } else if (m === 'idle') {
-        activateMocap('./anim/Catwalk_Idle_01.glb');
+        activateMocap('./anim/Catwalk_Idle_01.glb', false);
       } else {
         stopMocapAndRestorePose();
       }
