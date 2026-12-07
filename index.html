@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cosplay-hale V131 – Interaktiv 3D VRoid-visning</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-1: #10161d;
+      --bg-2: #18232d;
+      --panel: rgba(20, 29, 38, 0.88);
+      --border: rgba(145, 198, 214, 0.22);
+      --text: #eef5f7;
+      --muted: #98b2bc;
+      --accent: #5cd6cf;
+      --accent-dark: #0e2427;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at 40% 18%, #f0f8ff 0%, #d2e7fa 55%, #b3d5f2 100%);
+      color: var(--text);
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      height: 100vh;
+      width: 100vw;
+    }
+    .stage {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active { cursor: grabbing; }
+    .topbar {
+      position: absolute;
+      top: 16px;
+      left: 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .badge {
+      background: rgba(14, 24, 32, 0.78);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .badge strong { font-size: 0.95rem; letter-spacing: -0.01em; }
+    .badge span { font-size: 0.75rem; color: var(--accent); font-weight: 650; letter-spacing: 0.08em; }
+    .hint {
+      position: absolute;
+      bottom: 16px;
+      left: 18px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: rgba(14, 24, 32, 0.72);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      padding: 7px 12px;
+      border-radius: 10px;
+      pointer-events: none;
+    }
+    .loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: rgba(16, 22, 29, 0.85);
+      backdrop-filter: blur(6px);
+      z-index: 20;
+      transition: opacity 0.3s ease;
+    }
+    .loading.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid rgba(92, 214, 207, 0.22);
+      border-top-color: var(--accent);
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .dropzone-overlay {
+      position: absolute;
+      inset: 16px;
+      border: 2px dashed var(--accent);
+      border-radius: 18px;
+      background: rgba(15, 36, 42, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--accent);
+      z-index: 30;
+      pointer-events: none;
+    }
+    .dropzone-overlay.active { display: flex; }
+
+    aside {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      padding: 18px 16px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    section h2 {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .full { grid-column: 1 / -1; }
+    button, .file-btn {
+      appearance: none;
+      background: #1d2c38;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font: inherit;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    button:hover, .file-btn:hover { background: #263a49; border-color: rgba(92, 214, 207, 0.55); }
+    button:active { transform: scale(0.98); }
+    button.primary {
+      width: 100%;
+      background: var(--accent);
+      color: var(--accent-dark);
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+    button.primary:hover { background: #7de4de; }
+    button[aria-pressed="true"] {
+      background: rgba(92, 214, 207, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .control { margin-top: 10px; }
+    .control label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: #d7e6ec;
+      margin-bottom: 4px;
+    }
+    .control output { color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .swatches {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.22);
+      padding: 0;
+      cursor: pointer;
+    }
+    .swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    input[type="color"] {
+      width: 32px;
+      height: 28px;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+    .vrm-box {
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      background: rgba(12, 20, 27, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .vrm-box p {
+      margin: 0;
+      font-size: 0.77rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .file-btn input { display: none; }
+
+    @media (max-width: 820px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: 62vh 38vh; }
+      aside { border-left: 0; border-top: 1px solid var(--border); }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.5/lib/three-vrm.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <div class="stage" id="stage">
+      <div class="topbar">
+        <div class="badge">
+          <strong>Cosplay-hale V131</strong>
+          <span id="scale-badge">FIGUR 165 CM · HALE 1:1 (56 CM)</span>
+        </div>
+      </div>
+      <canvas id="canvas"></canvas>
+      <div class="hint">Dra for å rotere 360° · Scroll for å zoome · Høyreklikk for å panorere</div>
+      <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <div id="loading-text">Laster VRoid-figur og V131-hale…</div>
+      </div>
+      <div class="dropzone-overlay" id="dropzone">Slipp din VRoid .vrm-fil her</div>
+    </div>
+
+    <aside>
+      <section>
+        <h2>Velg 3D-figur</h2>
+        <div class="grid-2">
+          <button type="button" data-vrm="./avatars/Sendagaya_Shibu.vrm" data-height="1.65" aria-pressed="true">Sendagaya (165 cm)</button>
+          <button type="button" data-vrm="./avatars/Sakurada_Fumiriya.vrm" data-height="1.75" aria-pressed="false">Sakurada (175 cm)</button>
+          <a href="./sammenligning.html" class="file-btn full" style="text-decoration:none;">Sammenlign side om side (165 / 175 / 192 cm)</a>
+        </div>
+      </section>
+
+      <section>
+        <h2>Halebevegelse (TPU)</h2>
+        <button id="btn-play" class="primary" type="button">Sett på pause</button>
+        <div class="grid-2" style="margin-top: 8px;">
+          <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
+          <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
+          <button id="btn-gauge" type="button" aria-pressed="true" class="full">Høydemåler (gulv → halerot)</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+    const canvas = document.getElementById('canvas');
+    const stage = document.getElementById('stage');
+    const loadingEl = document.getElementById('loading');
+    const loadingText = document.getElementById('loading-text');
+    const dropzone = document.getElementById('dropzone');
+
+    // --- Renderer & Scene ---
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
+    camera.position.set(1.85, 1.25, -2.25);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.85, -0.06);
+    controls.minDistance = 0.45;
+    controls.maxDistance = 5.5;
+    controls.maxPolarAngle = Math.PI * 0.52;
+
+    // --- Studio Lighting (sculpted for warm facial depth + bright backdrop + black TPU tail) ---
+    const hemi = new THREE.HemisphereLight(0xfff9f4, 0x8d9bab, 0.72);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff3e4, 1.55);
+    keyLight.position.set(2.6, 3.0, 2.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 10;
+    const d = 1.6;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d + 0.5;
+    keyLight.shadow.camera.bottom = -d + 0.5;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe4f1ff, 1.15);
+    rimLight.position.set(-2.4, 2.2, -2.5);
+    scene.add(rimLight);
+
+    const backFill = new THREE.DirectionalLight(0xffe7d1, 0.60);
+    backFill.position.set(1.6, 1.2, -2.4);
+    scene.add(backFill);
+
+    // --- Light Studio Floor Pedestal ---
+    const floorGeo = new THREE.CircleGeometry(1.15, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0xd0e4f5,
+      roughness: 0.85,
+      metalness: 0.04
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const ringGeo = new THREE.RingGeometry(1.13, 1.155, 64);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5c8ab5, transparent: true, opacity: 0.30, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.002;
+    scene.add(ring);
+
+    // --- State ---
+    const state = {
+      playing: true,
+      mode: 'sway', // 'sway' | 'lift'
+      strength: 0.80,
+      speed: 1.0,
+      turntable: false,
+      tailColor: new THREE.Color('#48b8d0'),
+      heightOffsetMm: -6,
+      depthOffsetMm: 0,
+      tiltDeg: 0,
+      phase: 0
+    };
+
+    // --- V131 Tail Builder (35-station flexible TPU shader + rigid belt mount) ---
+    const tailAnchor = new THREE.Group();
+    scene.add(tailAnchor);
+
+    const tailUniforms = {
+      uOldPos: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) },
+      uNewPos: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) },
+      uAngles: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) }
+    };
+
+    let baseStations = []; // 35 Vector3 in tail-local meters (Y-up, -Z backward)
+    let tailTpuMaterials = [];
+    let tailLoaded = false;
+
+    function createFlexibleTpuMaterial(colorHex) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.36,
+        metalness: 0.10,
+        side: THREE.DoubleSide
+      });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uOldPos = tailUniforms.uOldPos;
+        shader.uniforms.uNewPos = tailUniforms.uNewPos;
+        shader.uniforms.uAngles = tailUniforms.uAngles;
+
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          `#include <common>
+          attribute float aBone;
+          uniform vec3 uOldPos[35];
+          uniform vec3 uNewPos[35];
+          uniform vec3 uAngles[35];
+          vec3 tpuRx(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(a.x, c*a.y - s*a.z, s*a.y + c*a.z); }
+          vec3 tpuRy(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(c*a.x + s*a.z, a.y, c*a.z - s*a.x); }
+          vec3 tpuRz(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(c*a.x - s*a.y, s*a.x + c*a.y, a.z); }
+          vec3 tpuBend(vec3 a, vec3 t){ return tpuRz(tpuRy(tpuRx(a, t.x), t.y), t.z); }
+          `
+        );
+
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+          int bI = int(clamp(floor(aBone), 0.0, 33.0));
+          float bF = clamp(aBone - float(bI), 0.0, 1.0);
+          int bJ = min(bI + 1, 34);
+          vec3 bAng = mix(uAngles[bI], uAngles[bJ], bF);
+          objectNormal = normalize(tpuBend(objectNormal, bAng));
+          `
+        );
+
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec3 bOld = mix(uOldPos[bI], uOldPos[bJ], bF);
+          vec3 bNew = mix(uNewPos[bI], uNewPos[bJ], bF);
+          transformed = bNew + tpuBend(transformed - bOld, bAng);
+          `
+        );
+      };
+      return mat;
+    }
+
+    async function loadV131Tail() {
+      const resp = await fetch('./tail_v131.json');
+      if (!resp.ok) throw new Error('Kunne ikke laste tail_v131.json');
+      const { spineGuide, meshes } = await resp.json();
+
+      // Convert V131 spineGuide [x_mm, z_mm] -> local meters: X=0, Y=(z-572)/1000, Z=-x/1000
+      const guidePts = spineGuide.map(([x, z]) => new THREE.Vector3(0, (z - 572) * 0.001, -x * 0.001));
+      const dists = [0];
+      for (let i = 1; i < guidePts.length; i++) {
+        dists.push(dists[i - 1] + guidePts[i].distanceTo(guidePts[i - 1]));
+      }
+      const totalLen = dists[dists.length - 1];
+      baseStations = Array.from({ length: 35 }, (_, k) => {
+        const s = (totalLen * k) / 34;
+        let i = 1;
+        while (i < dists.length - 1 && dists[i] < s) i++;
+        const t = (s - dists[i - 1]) / (dists[i] - dists[i - 1] || 1);
+        return new THREE.Vector3().lerpVectors(guidePts[i - 1], guidePts[i], t);
+      });
+
+      for (let i = 0; i < 35; i++) {
+        tailUniforms.uOldPos.value[i].copy(baseStations[i]);
+        tailUniforms.uNewPos.value[i].copy(baseStations[i]);
+        tailUniforms.uAngles.value[i].set(0, 0, 0);
+      }
+
+      function closestBone(py, pz) {
+        let best = Infinity, idx = 0;
+        for (let i = 0; i < 34; i++) {
+          const c = baseStations[i], d = baseStations[i + 1];
+          const dy = d.y - c.y, dz = d.z - c.z;
+          const oy = py - c.y, oz = pz - c.z;
+          const t = Math.max(0, Math.min(1, (oy * dy + oz * dz) / (dy * dy + dz * dz || 1)));
+          const dist = (oy - t * dy) ** 2 + (oz - t * dz) ** 2;
+          if (dist < best) { best = dist; idx = i + t; }
+        }
+        return idx;
+      }
+
+      const tpuMat = createFlexibleTpuMaterial(state.tailColor);
+      tailTpuMaterials.push(tpuMat);
+      const beltMat = new THREE.MeshStandardMaterial({
+        color: 0xc2cccf,
+        roughness: 0.48,
+        metalness: 0.22,
+        side: THREE.DoubleSide
+      });
+
+      meshes.forEach((b64, k) => {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const raw = new Int16Array(bytes.buffer);
+        const vCount = raw.length / 6;
+
+        const positions = new Float32Array(vCount * 3);
+        const normals = new Float32Array(vCount * 3);
+        const bones = new Float32Array(vCount);
+
+        for (let i = 0, v = 0; i < raw.length; i += 6, v++) {
+          const rx = raw[i] / 24;
+          const ry = raw[i + 1] / 24;
+          const rz = raw[i + 2] / 24;
+          // Right-handed mapping (det = +1): X = -ry, Y = rz - 572, Z = -rx
+          const px = -ry * 0.001;
+          const py = (rz - 572) * 0.001;
+          const pz = -rx * 0.001;
+
+          positions[v * 3] = px;
+          positions[v * 3 + 1] = py;
+          positions[v * 3 + 2] = pz;
+
+          const nx = raw[i + 3] / 32767;
+          const ny = raw[i + 4] / 32767;
+          const nz = raw[i + 5] / 32767;
+          normals[v * 3] = -ny;
+          normals[v * 3 + 1] = nz;
+          normals[v * 3 + 2] = -nx;
+
+          bones[v] = k < 3 ? closestBone(py, pz) : 0;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        if (k < 3) geo.setAttribute('aBone', new THREE.BufferAttribute(bones, 1));
+
+        const mesh = new THREE.Mesh(geo, k < 3 ? tpuMat : beltMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        tailAnchor.add(mesh);
+      });
+
+      tailLoaded = true;
+    }
+
+    function updateTailFlex(phase) {
+      if (!tailLoaded) return;
+      const amp = state.strength;
+      const segVec = new THREE.Vector3();
+      const rotVec = new THREE.Vector3();
+      const curPos = baseStations[0].clone();
+      tailUniforms.uNewPos.value[0].copy(curPos);
+      tailUniforms.uAngles.value[0].set(0, 0, 0);
+
+      for (let i = 1; i < 35; i++) {
+        const u = i / 34; // 0 at belt, 1 at tip
+        const stiff = Math.pow(u, 1.35);
+        let pitchX = 0, yawY = 0, rollZ = 0;
+
+        if (state.mode === 'sway') {
+          const wave = Math.sin(phase - u * 1.65);
+          yawY = wave * 0.58 * amp * stiff;
+          rollZ = -wave * 0.14 * amp * stiff;
+          pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
+        } else {
+          // Lift mode
+          const liftWave = (Math.sin(phase - u * 1.1) * 0.5 + 0.5);
+          pitchX = liftWave * 0.62 * amp * stiff;
+          yawY = Math.sin(phase * 0.5 - u * 1.2) * 0.12 * amp * stiff;
+        }
+
+        segVec.subVectors(baseStations[i], baseStations[i - 1]);
+        // Apply Euler XYZ matching shader tpuBend (Rx -> Ry -> Rz)
+        rotVec.copy(segVec)
+          .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitchX)
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), yawY)
+          .applyAxisAngle(new THREE.Vector3(0, 0, 1), rollZ);
+
+        curPos.add(rotVec);
+        tailUniforms.uNewPos.value[i].copy(curPos);
+        tailUniforms.uAngles.value[i].set(pitchX, yawY, rollZ);
+      }
+    }
+
+    // --- VRoid (.vrm) Loader & Pose ---
+    let currentVrm = null;
+    let baseTailMountPos = new THREE.Vector3(0, 0.90, -0.10);
+
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.register((parser) => new VRMLoaderPlugin(parser));
+
+    function applyCosplayPose(vrm) {
+      const h = vrm.humanoid;
+      if (!h) return;
+      const isVrm0 = vrm.meta?.metaVersion === '0';
+      const s = isVrm0 ? -1 : 1; // VRM 0.x normalized arm Z-axis is opposite of VRM 1.0
+      const setRot = (boneName, x, y, z) => {
+        const node = h.getNormalizedBoneNode(boneName);
+        if (node) node.rotation.set(x, y, z);
+      };
+      // Natural relaxed standing pose (arms down from T-pose)
+      setRot('leftUpperArm',  0.06 * s,  0.04 * s, -1.24 * s);
+      setRot('rightUpperArm', 0.06 * s, -0.04 * s,  1.24 * s);
+      setRot('leftLowerArm',  0.04 * s, -0.16 * s, -0.10 * s);
+      setRot('rightLowerArm', 0.04 * s,  0.16 * s,  0.10 * s);
+      setRot('leftHand',      0, 0, -0.06 * s);
+      setRot('rightHand',     0, 0,  0.06 * s);
+      setRot('leftUpperLeg',  0.02 * s,  0.03 * s, -0.03 * s);
+      setRot('rightUpperLeg', -0.02 * s, -0.03 * s,  0.03 * s);
+      setRot('spine',         0.02 * s, 0, 0);
+      setRot('head',         -0.02 * s, 0.12 * s, 0.01 * s);
+    }
+
+    function positionTailOnVrm(vrm) {
+      // Find hips height and back surface Z so the belt mount sits right on the lower back
+      vrm.scene.updateMatrixWorld(true);
+      const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+      let hipY = 0.90;
+      let backZ = -0.105;
+
+      if (hips) {
+        const wp = new THREE.Vector3();
+        hips.getWorldPosition(wp);
+        hipY = wp.y + 0.015;
+      }
+
+      // Raycast from behind the character toward the lower back to find exact clothing/belt surface!
+      const raycaster = new THREE.Raycaster(
+        new THREE.Vector3(0, hipY, -1.2),
+        new THREE.Vector3(0, 0, 1)
+      );
+      const hits = raycaster.intersectObject(vrm.scene, true);
+      if (hits.length > 0) {
+        backZ = hits[0].point.z - 0.008;
+      }
+
+      baseTailMountPos.set(0, hipY, backZ);
+      updateTailTransform();
+    }
+
+    // --- 3D Floor-to-Tail-Root Height Gauge (toggleable) ---
+    const gaugeGroup = new THREE.Group();
+    scene.add(gaugeGroup);
+    let showGauge = true;
+
+    function updateHeightGauge(hipY, backZ) {
+      while (gaugeGroup.children.length) {
+        const ch = gaugeGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material?.map) ch.material.map.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+
+      const gx = 0.22;
+      const gz = backZ - 0.04;
+      const mat = new THREE.LineBasicMaterial({ color: 0x0e3a52 });
+
+      const vLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx, 0.004, gz),
+          new THREE.Vector3(gx, hipY, gz)
+        ]),
+        mat
+      );
+      const botTick = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx - 0.035, 0.004, gz),
+          new THREE.Vector3(gx + 0.035, 0.004, gz)
+        ]),
+        mat
+      );
+      const topTick = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0.06, hipY, backZ),
+          new THREE.Vector3(gx + 0.035, hipY, gz)
+        ]),
+        mat
+      );
+      gaugeGroup.add(vLine, botTick, topTick);
+
+      const cmText = `${(hipY * 100).toFixed(1)} cm`;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 84;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(14, 28, 40, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(6, 6, 244, 72, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#5cd6cf';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 36px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cmText, 128, 44);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sprite.position.set(gx + 0.02, hipY * 0.52, gz);
+      sprite.scale.set(0.24, 0.078, 1);
+      sprite.renderOrder = 10;
+      gaugeGroup.add(sprite);
+      gaugeGroup.visible = showGauge;
+    }
+
+    function updateTailTransform() {
+      const mountY = baseTailMountPos.y + state.heightOffsetMm * 0.001;
+      const mountZ = baseTailMountPos.z - state.depthOffsetMm * 0.001;
+      tailAnchor.position.set(baseTailMountPos.x, mountY, mountZ);
+      tailAnchor.rotation.set(THREE.MathUtils.degToRad(state.tiltDeg), 0, 0);
+      updateHeightGauge(mountY, mountZ);
+    }
+
+    let loadToken = 0;
+    let currentVrmUrl = './avatars/Sendagaya_Shibu.vrm';
+    const scaleBadge = document.getElementById('scale-badge');
+
+    async function loadVrm(url, targetHeightM = 1.65) {
+      const myToken = ++loadToken;
+      loadingEl.classList.remove('hidden');
+      loadingText.textContent = 'Laster VRoid-figur…';
+
+      const gltf = await gltfLoader.loadAsync(url);
+      const vrm = gltf.userData.vrm;
+
+      // If user clicked another character while this one was downloading, discard this one!
+      if (myToken !== loadToken) {
+        if (vrm?.scene) VRMUtils.deepDispose(vrm.scene);
+        else VRMUtils.deepDispose(gltf.scene);
+        return;
+      }
+
+      currentVrmUrl = url;
+
+      if (currentVrm) {
+        scene.remove(currentVrm.scene);
+        VRMUtils.deepDispose(currentVrm.scene);
+        currentVrm = null;
+      }
+
+      if (VRMUtils.removeUnnecessaryVertices) VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(gltf.scene);
+      else if (VRMUtils.removeUnnecessaryJoints) VRMUtils.removeUnnecessaryJoints(gltf.scene);
+
+      // Ensure VRM faces +Z (so back is -Z where the tail attaches)
+      if (vrm.meta?.metaVersion === '0') {
+        VRMUtils.rotateVRM0(vrm);
+      }
+
+      vrm.scene.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          obj.frustumCulled = false;
+          // Enhance facial & skin warmth + softer 3D shading depth so faces don't look flat/washed out
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (!m || !m.name) return;
+            const nl = m.name.toLowerCase();
+            if (nl.includes('skin') || nl.includes('face_00')) {
+              if (m.color?.set) m.color.set('#fdece4');
+              if ('shadeColorFactor' in m && m.shadeColorFactor?.set) {
+                m.shadeColorFactor.set('#d9b3a7');
+              }
+              if ('shadingToonyFactor' in m) m.shadingToonyFactor = 0.45;
+              if ('shadingShiftFactor' in m) m.shadingShiftFactor = -0.08;
+              m.needsUpdate = true;
+            } else if (nl.includes('cloth') || nl.includes('top') || nl.includes('bottom') || nl.includes('shoe') || nl.includes('onepiece') || nl.includes('acc')) {
+              // Brighten outfits so the matte-black V131 tail stands out cleanly against every character
+              if (m.emissive?.set) {
+                m.emissive.set('#46505c');
+                m.emissiveIntensity = 0.42;
+              }
+              if ('shadeColorFactor' in m && m.shadeColorFactor?.set) {
+                m.shadeColorFactor.lerp(new THREE.Color('#ffffff'), 0.45);
+              }
+              m.needsUpdate = true;
+            }
+          });
+        }
+      });
+
+      scene.add(vrm.scene);
+      currentVrm = vrm;
+      applyCosplayPose(vrm);
+      vrm.update(0);
+
+      // Normalize character to exact real-world human height (1.65 m or 1.75 m) while keeping V131 tail at exact 1:1 mm scale
+      vrm.scene.scale.set(1, 1, 1);
+      vrm.scene.position.set(0, 0, 0);
+      vrm.scene.updateMatrixWorld(true);
+      const bbox = new THREE.Box3().setFromObject(vrm.scene);
+      const rawHeight = bbox.max.y - bbox.min.y;
+      if (rawHeight > 0.2) {
+        const s = targetHeightM / rawHeight;
+        vrm.scene.scale.setScalar(s);
+        vrm.scene.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(vrm.scene);
+        vrm.scene.position.y -= scaledBox.min.y;
+        vrm.scene.updateMatrixWorld(true);
+      }
+      if (scaleBadge) {
+        scaleBadge.textContent = `FIGUR ${Math.round(targetHeightM * 100)} CM · HALE 1:1 (56 CM)`;
+      }
+
+      positionTailOnVrm(vrm);
+
+      loadingEl.classList.add('hidden');
+    }
+
+    // --- Camera Presets ---
+    const cameraPresets = {
+      threeQuarter: { pos: [1.85, 1.25, -2.25], target: [0, 0.85, -0.06] },
+      back:         { pos: [0.02, 1.12, -2.85], target: [0, 0.84, -0.06] },
+      side:         { pos: [2.85, 1.08, -0.12], target: [0, 0.84, -0.12] },
+      front:        { pos: [0.25, 1.18,  2.85], target: [0, 0.86,  0.00] },
+      tail:         { pos: [0.78, 0.92, -0.82], target: [0, 0.78, -0.22] }
+    };
+
+    let camAnim = null;
+    function moveCamera(presetKey) {
+      const p = cameraPresets[presetKey];
+      if (!p) return;
+      camAnim = {
+        t: 0,
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...p.pos),
+        startTarget: controls.target.clone(),
+        endTarget: new THREE.Vector3(...p.target)
+      };
+    }
+
+    // --- UI Bindings ---
+    const btnPlay = document.getElementById('btn-play');
+    const btnSway = document.getElementById('btn-sway');
+    const btnLift = document.getElementById('btn-lift');
+
+    btnPlay.addEventListener('click', () => {
+      state.playing = !state.playing;
+      btnPlay.textContent = state.playing ? 'Sett på pause' : 'Spill av';
+    });
+
+    btnSway.addEventListener('click', () => {
+      state.mode = 'sway';
+      btnSway.setAttribute('aria-pressed', 'true');
+      btnLift.setAttribute('aria-pressed', 'false');
+    });
+    btnLift.addEventListener('click', () => {
+      state.mode = 'lift';
+      btnLift.setAttribute('aria-pressed', 'true');
+      btnSway.setAttribute('aria-pressed', 'false');
+    });
+
+    const btnGauge = document.getElementById('btn-gauge');
+    btnGauge.addEventListener('click', () => {
+      showGauge = !showGauge;
+      gaugeGroup.visible = showGauge;
+      btnGauge.setAttribute('aria-pressed', String(showGauge));
+    });
+
+    // Tail is permanently matte-satin black (#1c2026)
+
+    // --- Custom T-shirt Texture Generator for Standard (Tops_01_CLOTH) ---
+    let origTopsImg = null;
+    const topsImgLoader = new Image();
+    topsImgLoader.crossOrigin = 'anonymous';
+    topsImgLoader.src = './tops_orig.png';
+    topsImgLoader.onload = () => {
+      origTopsImg = topsImgLoader;
+      if (currentVrm) applyShirtPreset(state.shirtPreset);
+    };
+
+    const shirtPresets = {
+      cyber:  { base: '#cfd7e0', shade: '#a8b4c2', accent: '#1b6d7a', accent2: '#1f2933', trim: '#b8c3cf', label: 'V131' },
+      petrol: { base: '#b8d7e8', shade: '#8fb4c9', accent: '#1d4d63', accent2: '#16303d', trim: '#9bc0d4', label: 'V131' },
+      coral:  { base: '#ebd0cb', shade: '#cca6a0', accent: '#7a2f2c', accent2: '#471e1c', trim: '#d9b5ae', label: 'V131' },
+      olive:  { base: '#cdd9c8', shade: '#a6b89f', accent: '#2e4730', accent2: '#1e2e20', trim: '#b4c4ae', label: 'V131' },
+      white:  { base: null }
+    };
+    state.shirtPreset = 'cyber';
+
+    function buildShirtTexture(presetKey) {
+      if (!origTopsImg) return null;
+      const p = shirtPresets[presetKey] || shirtPresets.cyber;
+      const w = origTopsImg.naturalWidth || 1024;
+      const h = origTopsImg.naturalHeight || 2048;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      // Draw original fabric shading & seams
+      ctx.drawImage(origTopsImg, 0, 0, w, h);
+
+      if (p.base) {
+        // Multiply base fabric color over original white folds/seams
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = p.base;
+        ctx.fillRect(0, 0, w, h);
+
+        // Subtle vertical gradient depth
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        grad.addColorStop(0.5, 'rgba(0,0,0,0.05)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.08)');
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // --- Front chest minimalist geometric graphic (top half: y ~ 0.16..0.34) ---
+        ctx.save();
+        ctx.translate(w * 0.50, h * 0.235);
+        // Geometric diamond + cyber bars
+        ctx.strokeStyle = p.accent;
+        ctx.lineWidth = w * 0.008;
+        ctx.beginPath();
+        ctx.moveTo(0, -w * 0.11);
+        ctx.lineTo(w * 0.11, 0);
+        ctx.lineTo(0, w * 0.11);
+        ctx.lineTo(-w * 0.11, 0);
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.fillStyle = p.accent;
+        ctx.globalAlpha = 0.22;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        // Horizontal ribbed motif inspired by the V131 tail
+        ctx.fillStyle = p.accent2;
+        for (let i = -2; i <= 2; i++) {
+          const bw = (3 - Math.abs(i)) * w * 0.036;
+          ctx.fillRect(-bw * 0.5, i * w * 0.022 - w * 0.006, bw, w * 0.011);
+        }
+
+        // Clean technical subtitle
+        ctx.font = `700 ${Math.round(w * 0.036)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.accent2;
+        ctx.fillText('SERIES // V131', 0, w * 0.165);
+        ctx.restore();
+
+        // --- Back upper shoulder print (bottom half: y ~ 0.65..0.72, safely above belt mount!) ---
+        ctx.save();
+        ctx.translate(w * 0.50, h * 0.675);
+        ctx.fillStyle = p.accent;
+        ctx.fillRect(-w * 0.12, -w * 0.012, w * 0.24, w * 0.007);
+        ctx.font = `700 ${Math.round(w * 0.030)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.accent2;
+        ctx.globalAlpha = 0.85;
+        ctx.fillText('COSPLAY LAB · V131', 0, w * 0.034);
+        ctx.restore();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.flipY = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function applyShirtPreset(presetKey) {
+      state.shirtPreset = presetKey;
+      if (!currentVrm || !origTopsImg || currentVrmUrl !== './VRoid_Sample.vrm') return;
+      const tex = buildShirtTexture(presetKey);
+      if (!tex) return;
+      const p = shirtPresets[presetKey] || shirtPresets.cyber;
+
+      currentVrm.scene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (m && m.name && m.name.includes('Tops_01_CLOTH')) {
+            m.map = tex;
+            if ('shadeMultiplyTexture' in m) m.shadeMultiplyTexture = tex;
+            if ('shadeColorFactor' in m && m.shadeColorFactor?.set) {
+              m.shadeColorFactor.set(p.base ? p.shade : '#d8dce2');
+            }
+            m.needsUpdate = true;
+          }
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-shirt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-shirt]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        applyShirtPreset(btn.dataset.shirt);
+      });
+    });
+
+    // Preset VRM character switcher
+    document.querySelectorAll('[data-vrm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-vrm]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        const h = parseFloat(btn.dataset.height || '1.65');
+        loadVrm(btn.dataset.vrm, h).catch((err) => {
+          alert('Kunne ikke laste figuren: ' + err.message);
+          loadingEl.classList.add('hidden');
+        });
+      });
+    });
+
+    // --- Resize ---
+    function resize() {
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- Main Loop ---
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (state.playing) {
+        state.phase += dt * 2.4 * state.speed;
+      }
+
+      if (currentVrm) {
+        // Subtle idle breathing
+        const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest');
+        if (chest) {
+          chest.rotation.x = Math.sin(clock.elapsedTime * 1.8) * 0.015;
+        }
+        currentVrm.update(dt);
+      }
+
+      updateTailFlex(state.phase);
+
+      if (camAnim) {
+        camAnim.t = Math.min(1, camAnim.t + dt * 3.2);
+        const ease = 1 - Math.pow(1 - camAnim.t, 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (camAnim.t >= 1) camAnim = null;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // --- Init ---
+    Promise.all([loadV131Tail(), loadVrm('./avatars/Sendagaya_Shibu.vrm', 1.65)])
+      .then(() => {
+        updateTailFlex(0);
+        animate();
+      })
+      .catch((err) => {
+        loadingText.textContent = 'Feil ved lasting: ' + err.message;
+        console.error(err);
+      });
+  </script>
+</body>
+</html>

@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cosplay-hale V131 – Høyde- og størrelsessammenligning</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: rgba(20, 29, 38, 0.88);
+      --border: rgba(145, 198, 214, 0.28);
+      --text: #eef5f7;
+      --muted: #98b2bc;
+      --accent: #5cd6cf;
+      --accent-dark: #0e2427;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at 50% 20%, #f0f8ff 0%, #d2e7fa 55%, #b3d5f2 100%);
+      color: var(--text);
+      overflow: hidden;
+    }
+    .stage {
+      position: relative;
+      height: 100vh;
+      width: 100vw;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active { cursor: grabbing; }
+    .topbar {
+      position: absolute;
+      top: 16px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .badge {
+      background: rgba(14, 24, 32, 0.82);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      padding: 9px 15px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+    }
+    .badge strong { font-size: 0.95rem; }
+    .badge span { font-size: 0.76rem; color: var(--accent); font-weight: 650; letter-spacing: 0.06em; }
+    .controls {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    button, a.btn {
+      appearance: none;
+      text-decoration: none;
+      background: rgba(20, 32, 42, 0.86);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+    button:hover, a.btn:hover { background: #263a49; border-color: var(--accent); }
+    button.primary { background: var(--accent); color: var(--accent-dark); border-color: var(--accent); }
+    button[aria-pressed="true"] { background: rgba(92, 214, 207, 0.22); border-color: var(--accent); color: var(--accent); }
+
+    .labels {
+      position: absolute;
+      bottom: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .pill {
+      background: rgba(14, 24, 32, 0.78);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      color: #eaf3f7;
+      white-space: nowrap;
+    }
+    .pill b { color: var(--accent); }
+    .hint {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.76rem;
+      color: #243b4d;
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(92, 138, 181, 0.35);
+      padding: 5px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+    }
+    .loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: rgba(16, 22, 29, 0.82);
+      backdrop-filter: blur(6px);
+      z-index: 20;
+      transition: opacity 0.3s ease;
+    }
+    .loading.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid rgba(92, 214, 207, 0.22);
+      border-top-color: var(--accent);
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.5/lib/three-vrm.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="topbar">
+      <div class="badge">
+        <strong>V131 – Side om side</strong>
+        <span>ALLE MED 1:1 HALE (56 CM)</span>
+      </div>
+      <div class="controls">
+        <button id="btn-play" class="primary" type="button">Pause</button>
+        <button id="btn-sway" type="button" aria-pressed="true">Sidesving</button>
+        <button id="btn-lift" type="button" aria-pressed="false">Løft</button>
+        <button id="btn-gauge" type="button" aria-pressed="true">Høydemåler</button>
+        <a class="btn" href="./">← Enkeltvisning</a>
+      </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="labels">
+      <div class="pill" id="pill-0">Venstre: <b>Sendagaya</b> · 165 cm</div>
+      <div class="pill" id="pill-1">Midten: <b>Sakurada (skalert)</b> · 175 cm</div>
+      <div class="pill" id="pill-2">Høyre: <b>Sakurada (original)</b> · 192 cm</div>
+    </div>
+    <div class="hint">Dra for å rotere 360° rundt alle tre · Scroll for å zoome</div>
+
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <div id="loading-text">Laster alle 3 figurer og 1:1 V131-haler…</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+    const canvas = document.getElementById('canvas');
+    const stage = document.getElementById('stage');
+    const loadingEl = document.getElementById('loading');
+    const loadingText = document.getElementById('loading-text');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 50);
+    camera.position.set(1.4, 1.35, -3.55);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.92, -0.05);
+    controls.minDistance = 0.8;
+    controls.maxDistance = 8.0;
+    controls.maxPolarAngle = Math.PI * 0.52;
+
+    // Studio Lighting (same as main viewer)
+    scene.add(new THREE.HemisphereLight(0xfff9f4, 0x8d9bab, 0.72));
+    const keyLight = new THREE.DirectionalLight(0xfff3e4, 1.55);
+    keyLight.position.set(2.8, 3.6, 2.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    const d = 2.4;
+    keyLight.shadow.camera.left = -d; keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d + 0.5; keyLight.shadow.camera.bottom = -d + 0.5;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe4f1ff, 1.15);
+    rimLight.position.set(-2.6, 2.4, -2.8);
+    scene.add(rimLight);
+
+    const backFill = new THREE.DirectionalLight(0xffe7d1, 0.60);
+    backFill.position.set(1.8, 1.4, -2.6);
+    scene.add(backFill);
+
+    // Wide studio platform + height reference lines
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(2.05, 72),
+      new THREE.MeshStandardMaterial({ color: 0xd0e4f5, roughness: 0.85, metalness: 0.04 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(2.02, 2.05, 72),
+      new THREE.MeshBasicMaterial({ color: 0x5c8ab5, transparent: true, opacity: 0.30, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.002;
+    scene.add(ring);
+
+    // Subtle height ruler bars at z = +0.55 (behind/in front reference)
+    [1.65, 1.75, 1.92].forEach((h) => {
+      const pts = [new THREE.Vector3(-1.35, h, 0.45), new THREE.Vector3(1.35, h, 0.45)];
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x3b6790, transparent: true, opacity: 0.35 });
+      scene.add(new THREE.Line(lineGeo, lineMat));
+    });
+
+    const state = { playing: true, mode: 'sway', phase: 0 };
+
+    // Shared V131 Tail shader uniforms (all 3 tails flex identically at 1:1 scale)
+    const tailUniforms = {
+      uOldPos: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) },
+      uNewPos: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) },
+      uAngles: { value: Array.from({ length: 35 }, () => new THREE.Vector3()) }
+    };
+    let baseStations = [];
+    let tailGeos = [];
+    let tailTpuMat = null;
+    let tailBeltMat = null;
+
+    function createFlexibleTpuMaterial() {
+      const mat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#48b8d0'),
+        roughness: 0.38,
+        metalness: 0.08,
+        side: THREE.DoubleSide
+      });
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uOldPos = tailUniforms.uOldPos;
+        shader.uniforms.uNewPos = tailUniforms.uNewPos;
+        shader.uniforms.uAngles = tailUniforms.uAngles;
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
+          attribute float aBone;
+          uniform vec3 uOldPos[35]; uniform vec3 uNewPos[35]; uniform vec3 uAngles[35];
+          vec3 tpuRx(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(a.x, c*a.y - s*a.z, s*a.y + c*a.z); }
+          vec3 tpuRy(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(c*a.x + s*a.z, a.y, c*a.z - s*a.x); }
+          vec3 tpuRz(vec3 a, float t){ float c=cos(t), s=sin(t); return vec3(c*a.x - s*a.y, s*a.x + c*a.y, a.z); }
+          vec3 tpuBend(vec3 a, vec3 t){ return tpuRz(tpuRy(tpuRx(a, t.x), t.y), t.z); }`);
+        shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          int bI = int(clamp(floor(aBone), 0.0, 33.0));
+          float bF = clamp(aBone - float(bI), 0.0, 1.0);
+          int bJ = min(bI + 1, 34);
+          vec3 bAng = mix(uAngles[bI], uAngles[bJ], bF);
+          objectNormal = normalize(tpuBend(objectNormal, bAng));`);
+        shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 bOld = mix(uOldPos[bI], uOldPos[bJ], bF);
+          vec3 bNew = mix(uNewPos[bI], uNewPos[bJ], bF);
+          transformed = bNew + tpuBend(transformed - bOld, bAng);`);
+      };
+      return mat;
+    }
+
+    async function loadTailData() {
+      const resp = await fetch('./tail_v131.json');
+      const { spineGuide, meshes } = await resp.json();
+      const guidePts = spineGuide.map(([x, z]) => new THREE.Vector3(0, (z - 572) * 0.001, -x * 0.001));
+      const dists = [0];
+      for (let i = 1; i < guidePts.length; i++) dists.push(dists[i - 1] + guidePts[i].distanceTo(guidePts[i - 1]));
+      const totalLen = dists[dists.length - 1];
+      baseStations = Array.from({ length: 35 }, (_, k) => {
+        const s = (totalLen * k) / 34;
+        let i = 1; while (i < dists.length - 1 && dists[i] < s) i++;
+        const t = (s - dists[i - 1]) / (dists[i] - dists[i - 1] || 1);
+        return new THREE.Vector3().lerpVectors(guidePts[i - 1], guidePts[i], t);
+      });
+      for (let i = 0; i < 35; i++) {
+        tailUniforms.uOldPos.value[i].copy(baseStations[i]);
+        tailUniforms.uNewPos.value[i].copy(baseStations[i]);
+      }
+      function closestBone(py, pz) {
+        let best = Infinity, idx = 0;
+        for (let i = 0; i < 34; i++) {
+          const c = baseStations[i], d = baseStations[i + 1];
+          const dy = d.y - c.y, dz = d.z - c.z, oy = py - c.y, oz = pz - c.z;
+          const t = Math.max(0, Math.min(1, (oy * dy + oz * dz) / (dy * dy + dz * dz || 1)));
+          const dist = (oy - t * dy) ** 2 + (oz - t * dz) ** 2;
+          if (dist < best) { best = dist; idx = i + t; }
+        }
+        return idx;
+      }
+      tailTpuMat = createFlexibleTpuMaterial();
+      tailBeltMat = new THREE.MeshStandardMaterial({ color: 0xc2cccf, roughness: 0.48, metalness: 0.22, side: THREE.DoubleSide });
+
+      tailGeos = meshes.map((b64, k) => {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const raw = new Int16Array(bytes.buffer);
+        const vCount = raw.length / 6;
+        const pos = new Float32Array(vCount * 3), nrm = new Float32Array(vCount * 3), bones = new Float32Array(vCount);
+        for (let i = 0, v = 0; i < raw.length; i += 6, v++) {
+          const px = -(raw[i + 1] / 24) * 0.001, py = (raw[i + 2] / 24 - 572) * 0.001, pz = -(raw[i] / 24) * 0.001;
+          pos[v * 3] = px; pos[v * 3 + 1] = py; pos[v * 3 + 2] = pz;
+          nrm[v * 3] = -(raw[i + 4] / 32767); nrm[v * 3 + 1] = raw[i + 5] / 32767; nrm[v * 3 + 2] = -(raw[i + 3] / 32767);
+          bones[v] = k < 3 ? closestBone(py, pz) : 0;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+        if (k < 3) geo.setAttribute('aBone', new THREE.BufferAttribute(bones, 1));
+        return { geo, isTpu: k < 3 };
+      });
+    }
+
+    function createTailInstance(pos) {
+      const grp = new THREE.Group();
+      grp.position.copy(pos);
+      tailGeos.forEach(({ geo, isTpu }) => {
+        const mesh = new THREE.Mesh(geo, isTpu ? tailTpuMat : tailBeltMat);
+        mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+        grp.add(mesh);
+      });
+      scene.add(grp);
+    }
+
+    function updateTailFlex(phase) {
+      if (!baseStations.length) return;
+      const amp = 0.78;
+      const segVec = new THREE.Vector3(), rotVec = new THREE.Vector3();
+      const curPos = baseStations[0].clone();
+      tailUniforms.uNewPos.value[0].copy(curPos);
+      tailUniforms.uAngles.value[0].set(0, 0, 0);
+      for (let i = 1; i < 35; i++) {
+        const u = i / 34, stiff = Math.pow(u, 1.35);
+        let pitchX = 0, yawY = 0, rollZ = 0;
+        if (state.mode === 'sway') {
+          const wave = Math.sin(phase - u * 1.65);
+          yawY = wave * 0.58 * amp * stiff;
+          rollZ = -wave * 0.14 * amp * stiff;
+          pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
+        } else {
+          pitchX = (Math.sin(phase - u * 1.1) * 0.5 + 0.5) * 0.62 * amp * stiff;
+          yawY = Math.sin(phase * 0.5 - u * 1.2) * 0.12 * amp * stiff;
+        }
+        segVec.subVectors(baseStations[i], baseStations[i - 1]);
+        rotVec.copy(segVec)
+          .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitchX)
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), yawY)
+          .applyAxisAngle(new THREE.Vector3(0, 0, 1), rollZ);
+        curPos.add(rotVec);
+        tailUniforms.uNewPos.value[i].copy(curPos);
+        tailUniforms.uAngles.value[i].set(pitchX, yawY, rollZ);
+      }
+    }
+
+    const gaugeGroup = new THREE.Group();
+    scene.add(gaugeGroup);
+    let showGauge = true;
+
+    function addHeightGauge(xPos, hipY, backZ) {
+      const gx = xPos + 0.17;
+      const gz = backZ - 0.04;
+      const mat = new THREE.LineBasicMaterial({ color: 0x0e3a52 });
+
+      // Vertical line from floor (0) to tail root (hipY)
+      const vLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx, 0.004, gz),
+          new THREE.Vector3(gx, hipY, gz)
+        ]),
+        mat
+      );
+      gaugeGroup.add(vLine);
+
+      // Horizontal tick at floor + horizontal tick pointing to tail root
+      const botTick = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx - 0.035, 0.004, gz),
+          new THREE.Vector3(gx + 0.035, 0.004, gz)
+        ]),
+        mat
+      );
+      const topTick = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(xPos + 0.06, hipY, backZ),
+          new THREE.Vector3(gx + 0.035, hipY, gz)
+        ]),
+        mat
+      );
+      gaugeGroup.add(botTick, topTick);
+
+      // Crisp 3D sprite label showing exact cm from floor to tail root
+      const cmText = `${(hipY * 100).toFixed(1)} cm`;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 84;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(14, 28, 40, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(6, 6, 244, 72, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#5cd6cf';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 36px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cmText, 128, 44);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sprite.position.set(gx + 0.02, hipY * 0.52, gz);
+      sprite.scale.set(0.24, 0.078, 1);
+      sprite.renderOrder = 10;
+      gaugeGroup.add(sprite);
+    }
+
+    const vrms = [];
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.register((p) => new VRMLoaderPlugin(p));
+
+    async function addFigure(url, xPos, targetHeightM, pillId, labelName) {
+      const gltf = await gltfLoader.loadAsync(url);
+      const vrm = gltf.userData.vrm;
+      if (vrm.meta?.metaVersion === '0') VRMUtils.rotateVRM0(vrm);
+
+      vrm.scene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.castShadow = true; obj.receiveShadow = true; obj.frustumCulled = false;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (!m?.name) return;
+          const nl = m.name.toLowerCase();
+          if (nl.includes('skin') || nl.includes('face_00')) {
+            if (m.color?.set) m.color.set('#fdece4');
+            if ('shadeColorFactor' in m && m.shadeColorFactor?.set) m.shadeColorFactor.set('#d9b3a7');
+            if ('shadingToonyFactor' in m) m.shadingToonyFactor = 0.45;
+            if ('shadingShiftFactor' in m) m.shadingShiftFactor = -0.08;
+            m.needsUpdate = true;
+          } else if (nl.includes('cloth') || nl.includes('top') || nl.includes('bottom') || nl.includes('shoe') || nl.includes('onepiece') || nl.includes('acc')) {
+            if (m.emissive?.set) { m.emissive.set('#46505c'); m.emissiveIntensity = 0.42; }
+            if ('shadeColorFactor' in m && m.shadeColorFactor?.set) m.shadeColorFactor.lerp(new THREE.Color('#ffffff'), 0.45);
+            m.needsUpdate = true;
+          }
+        });
+      });
+
+      // Natural pose
+      const h = vrm.humanoid;
+      if (h) {
+        const s = vrm.meta?.metaVersion === '0' ? -1 : 1;
+        const setRot = (n, x, y, z) => { const bn = h.getNormalizedBoneNode(n); if (bn) bn.rotation.set(x, y, z); };
+        setRot('leftUpperArm', 0.06 * s, 0.04 * s, -1.24 * s);
+        setRot('rightUpperArm', 0.06 * s, -0.04 * s, 1.24 * s);
+        setRot('leftLowerArm', 0.04 * s, -0.16 * s, -0.10 * s);
+        setRot('rightLowerArm', 0.04 * s, 0.16 * s, 0.10 * s);
+      }
+
+      scene.add(vrm.scene);
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
+
+      // Scale to targetHeightM (or keep original if null)
+      const bbox = new THREE.Box3().setFromObject(vrm.scene);
+      const rawH = bbox.max.y - bbox.min.y;
+      if (targetHeightM && rawH > 0.2) {
+        vrm.scene.scale.setScalar(targetHeightM / rawH);
+        vrm.scene.updateMatrixWorld(true);
+      }
+      const scaledBox = new THREE.Box3().setFromObject(vrm.scene);
+      vrm.scene.position.set(xPos, -scaledBox.min.y, 0);
+      vrm.scene.updateMatrixWorld(true);
+
+      // Find exact lower-back mount point at xPos
+      const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+      let hipY = (targetHeightM || rawH) * 0.56;
+      if (hips) {
+        const wp = new THREE.Vector3();
+        hips.getWorldPosition(wp);
+        hipY = wp.y + 0.009;
+      }
+      const rc = new THREE.Raycaster(new THREE.Vector3(xPos, hipY, -1.5), new THREE.Vector3(0, 0, 1));
+      const hits = rc.intersectObject(vrm.scene, true);
+      const backZ = hits.length ? hits[0].point.z - 0.008 : -0.105;
+
+      createTailInstance(new THREE.Vector3(xPos, hipY, backZ));
+      addHeightGauge(xPos, hipY, backZ);
+
+      const pill = document.getElementById(pillId);
+      if (pill) {
+        const figCm = Math.round((targetHeightM || rawH) * 100);
+        pill.innerHTML = `<b>${labelName}</b> · ${figCm} cm · Halerot: <b>${(hipY * 100).toFixed(1)} cm</b>`;
+      }
+      vrms.push(vrm);
+    }
+
+    // Controls
+    const btnPlay = document.getElementById('btn-play');
+    const btnSway = document.getElementById('btn-sway');
+    const btnLift = document.getElementById('btn-lift');
+    btnPlay.addEventListener('click', () => { state.playing = !state.playing; btnPlay.textContent = state.playing ? 'Pause' : 'Spill av'; });
+    btnSway.addEventListener('click', () => { state.mode = 'sway'; btnSway.setAttribute('aria-pressed', 'true'); btnLift.setAttribute('aria-pressed', 'false'); });
+    btnLift.addEventListener('click', () => { state.mode = 'lift'; btnLift.setAttribute('aria-pressed', 'true'); btnSway.setAttribute('aria-pressed', 'false'); });
+
+    const btnGauge = document.getElementById('btn-gauge');
+    btnGauge.addEventListener('click', () => {
+      showGauge = !showGauge;
+      gaugeGroup.visible = showGauge;
+      btnGauge.setAttribute('aria-pressed', String(showGauge));
+    });
+
+    function resize() {
+      renderer.setSize(stage.clientWidth, stage.clientHeight, false);
+      camera.aspect = stage.clientWidth / stage.clientHeight;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (state.playing) state.phase += dt * 2.4;
+      vrms.forEach((v) => v.update(dt));
+      updateTailFlex(state.phase);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    loadTailData()
+      .then(() => Promise.all([
+        addFigure('./avatars/Sendagaya_Shibu.vrm',   0.88, 1.65, 'pill-0', 'Sendagaya'),
+        addFigure('./avatars/Sakurada_Fumiriya.vrm',  0.00, 1.75, 'pill-1', 'Sakurada (skalert)'),
+        addFigure('./avatars/Sakurada_Fumiriya.vrm', -0.88, null, 'pill-2', 'Sakurada (original)')
+      ]))
+      .then(() => {
+        loadingEl.classList.add('hidden');
+        animate();
+      })
+      .catch((err) => {
+        loadingText.textContent = 'Feil: ' + err.message;
+        console.error(err);
+      });
+  </script>
+</body>
+</html>
