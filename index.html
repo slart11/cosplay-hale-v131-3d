@@ -543,21 +543,21 @@
 
       for (let i = 1; i < 35; i++) {
         const u = i / 34; // 0 at belt, 1 at tip
-        const stiff = Math.pow(u, 1.35);
+        const stiff = Math.pow(u, 1.15);
         let pitchX = 0, yawY = 0, rollZ = 0;
 
         if (state.mode === 'sway') {
-          const wave = Math.sin(phase - u * 1.65);
-          yawY = wave * 0.58 * amp * stiff;
-          rollZ = -wave * 0.14 * amp * stiff;
-          pitchX = Math.cos(phase * 2 - u * 1.4) * 0.05 * amp * stiff;
+          const wave = Math.sin(phase - u * 1.85);
+          yawY = wave * 0.92 * amp * stiff;
+          rollZ = -wave * 0.24 * amp * stiff;
+          pitchX = Math.cos(phase * 2 - u * 1.5) * 0.09 * amp * stiff;
         } else if (state.mode === 'hip') {
-          // Physics-driven spring-pendulum flex driven by real mocap hip side-sway + yaw!
-          const lagIdx = Math.min(tailHistory.length - 1, Math.floor(u * 14));
+          // Lively physics-driven spring-pendulum flex driven by real mocap hip side-sway + yaw!
+          const lagIdx = Math.min(tailHistory.length - 1, Math.floor(u * 15));
           const histYaw = tailHistory[lagIdx] || 0;
-          yawY = histYaw * 1.05 * stiff;
-          rollZ = -histYaw * 0.22 * stiff;
-          pitchX = Math.abs(histYaw) * 0.12 * stiff;
+          yawY = histYaw * 1.45 * stiff;
+          rollZ = -histYaw * 0.30 * stiff;
+          pitchX = Math.abs(histYaw) * 0.16 * stiff;
         } else {
           // Lift mode
           const liftWave = (Math.sin(phase - u * 1.1) * 0.5 + 0.5);
@@ -777,13 +777,13 @@
       prevHipYaw = hipYaw;
       prevHipX = wp.x;
 
-      // Damped spring driven by BOTH side-to-side hip sway AND hip yaw!
-      const targetForce = -hipXVel * 4.2 - hipYawVel * 0.35 - hipYaw * 1.6;
-      const stiffness = 24.0;
-      const damping = 4.2;
+      // Lively damped spring driven by BOTH side-to-side hip sway AND hip yaw!
+      const targetForce = -hipXVel * 8.5 - hipYawVel * 0.75 - hipYaw * 2.6;
+      const stiffness = 22.0;
+      const damping = 3.1;
       const accel = (targetForce - springAngle) * stiffness - springVel * damping;
       springVel += accel * dt;
-      springAngle = Math.max(-0.95, Math.min(0.95, springAngle + springVel * dt));
+      springAngle = Math.max(-1.35, Math.min(1.35, springAngle + springVel * dt));
 
       tailHistory.unshift(springAngle);
       tailHistory.pop();
